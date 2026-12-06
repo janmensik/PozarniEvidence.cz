@@ -81,7 +81,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({
             <div className="truncate text-sm font-semibold text-slate-900">{user.name}</div>
             <div className="truncate text-xs text-slate-500">{user.email}</div>
             <div className="mt-1 truncate text-xs text-slate-500">
-              {user.stationName || 'Bez stanice'} ·{' '}
+              {user.stationName || 'Bez jednotky'} ·{' '}
               <span className="font-medium text-slate-700">{getRoleLabel(user.role)}</span>
             </div>
           </div>
@@ -99,7 +99,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({
                   className="flex min-h-[40px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
                 >
                   <SlidersHorizontal className="h-4 w-4 shrink-0 text-slate-500" />
-                  <span>Nastavení stanice</span>
+                  <span>Nastavení jednotky</span>
                 </button>
 
                 <button
@@ -112,7 +112,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({
                   className="flex min-h-[40px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
                 >
                   <Users className="h-4 w-4 shrink-0 text-slate-500" />
-                  <span>Tým stanice</span>
+                  <span>Tým jednotky</span>
                 </button>
               </>
             )}

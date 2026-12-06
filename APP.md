@@ -124,7 +124,7 @@ Guardrails enforced in `src/db/repository.ts`:
 
 ### 3.4 User Invitations & Team Management
 
-- When a Manager enters an email and role (`manager`, `specialist`, `user`) in **Tým stanice**:
+- When a Manager enters an email and role (`manager`, `specialist`, `user`) in **Tým jednotky**:
   - If the email belongs to an existing **disconnected** user (`station_id IS NULL`), they are connected to the station immediately.
   - If the email has no account yet (or belongs to another station), a **14-day expiring invitation** (`station_invitations`) is created with a cryptographically random token (`?invite=<token>`).
 - **Email Delivery & Fallbacks**:
@@ -153,7 +153,7 @@ All newly generated and renamed equipment IDs follow a human-proof, typo-detecti
    - Automatic input/lookup normalization maps lookalikes to their canonical 27-char equivalents: `O/Q → 0`, `I/L → 1`, `Z → 2`, `S → 5`, `G → 6`, `B → 8`, `U → V`.
 2. **2-Character Place Prefix (`P1 P2`)**:
    - Every Place in `station_locations` owns a unique 2-character prefix (`code_prefix`) drawn from the same 27-character safe alphabet ($27^2 = 729$ unique Places per station).
-   - Smart Czech diacritic-stripping auto-suggestion derives readable prefixes (e.g., `CAS 30R` → `CA`, `DA (Dopravní automobil)` → `DA`, `Člun` → `CN`, `Stanice · Garáž` → `AR`, `Stanice · Sklad` → `KA`, `Technický přívěs` → `TP`), and Managers can customize them in Station Settings or Onboarding (with instant lookalike auto-correction).
+   - Smart Czech diacritic-stripping auto-suggestion derives readable prefixes (e.g., `CAS 30R` → `CA`, `DA (Dopravní automobil)` → `DA`, `Člun` → `CN`, `Jednotka · Garáž` → `AR`, `Jednotka · Sklad` → `KA`, `Technický přívěs` → `TP`), and Managers can customize them in Unit Settings or Onboarding (with instant lookalike auto-correction).
    - When adding or copying an item, selecting or changing its Place automatically updates the generated code prefix (unless manually edited).
 3. **Semi-Random Body (`R1 R2 R3`)**:
    - 3 randomly selected safe characters yield $27^3 = 19,683$ unique items per Place ($19,606$ excluding trivial runs; $27^5 = 14,348,907$ total valid codes across all Places, or $14,292,774$ excluding trivial runs).

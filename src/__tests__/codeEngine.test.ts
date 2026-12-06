@@ -46,8 +46,9 @@ describe('Structured 6-character equipment code engine (27-char GF(27))', () => 
     expect(suggestPlacePrefix('CAS 30R')).toBe('CA');
     expect(suggestPlacePrefix('DA (Dopravní automobil)')).toBe('DA');
     expect(suggestPlacePrefix('Člun')).toBe('CN');
+    expect(suggestPlacePrefix('Jednotka · Garáž')).toBe('AR');
+    expect(suggestPlacePrefix('Jednotka · Sklad')).toBe('KA');
     expect(suggestPlacePrefix('Stanice · Garáž')).toBe('AR');
-    expect(suggestPlacePrefix('Stanice · Sklad')).toBe('KA');
     expect(suggestPlacePrefix('Technický přívěs')).toBe('TP');
 
     // Avoids collisions with already-used prefixes

@@ -278,7 +278,7 @@ export default function App() {
         }
       } catch (err) {
         if (!active || isAbortError(err) || reqSeq !== bootstrapSeqRef.current) return;
-        const msg = getErrorMessage(err, 'Nepodařilo se ověřit přihlášení a načíst data stanice.');
+        const msg = getErrorMessage(err, 'Nepodařilo se ověřit přihlášení a načíst data jednotky.');
         setAuthError(msg);
         pushToast('error', msg);
       } finally {
@@ -309,7 +309,7 @@ export default function App() {
         pushToast(
           'success',
           data.user.stationName
-            ? `Přihlášeno ke stanici ${data.user.stationName}.`
+            ? `Přihlášeno k jednotce ${data.user.stationName}.`
             : 'Úspěšně přihlášeno.'
         );
       } catch (err) {
@@ -338,8 +338,8 @@ export default function App() {
         pushToast(
           'success',
           data.stationSettings.onboardingCompleted
-            ? `Účet vytvořen a připojen ke stanici ${data.user.stationName}.`
-            : 'Účet vytvořen. Nastavte nyní údaje své nové hasičské stanice.'
+            ? `Účet vytvořen a připojen k jednotce ${data.user.stationName}.`
+            : 'Účet vytvořen. Nastavte nyní údaje své nové jednotky (JSDH).'
         );
       } catch (err) {
         const message = getErrorMessage(err, 'Registrace se nezdařila.');
@@ -370,7 +370,7 @@ export default function App() {
         pushToast(
           'success',
           data.user.stationName
-            ? `Přihlášeno ke stanici ${data.user.stationName}.`
+            ? `Přihlášeno k jednotce ${data.user.stationName}.`
             : 'Přihlášeno účtem Google.'
         );
       } catch (err) {
@@ -421,7 +421,7 @@ export default function App() {
       const res = await apiService.acceptInvitation(token);
       clearInviteFromUrl();
       await loadData();
-      pushToast('success', `Byli jste připojeni ke stanici ${res.user.stationName ?? ''}.`);
+      pushToast('success', `Byli jste připojeni k jednotce ${res.user.stationName ?? ''}.`);
     } catch (err) {
       pushToast('error', getErrorMessage(err, 'Nepodařilo se přijmout pozvánku.'));
     }
@@ -431,9 +431,9 @@ export default function App() {
     try {
       await apiService.createStationForSelf();
       await loadData();
-      pushToast('success', 'Nová stanice byla založena. Dokončete prosím její nastavení.');
+      pushToast('success', 'Nová jednotka byla založena. Dokončete prosím její nastavení.');
     } catch (err) {
-      pushToast('error', getErrorMessage(err, 'Nepodařilo se založit novou stanici.'));
+      pushToast('error', getErrorMessage(err, 'Nepodařilo se založit novou jednotku.'));
     }
   };
 
@@ -465,7 +465,7 @@ export default function App() {
       }
     }
 
-    pushToast('success', 'Nastavení uživatele a stanice bylo uloženo.');
+    pushToast('success', 'Nastavení uživatele a jednotky bylo uloženo.');
   };
 
   const categoryMap = useMemo(() => {
@@ -1075,7 +1075,7 @@ export default function App() {
     }
     exportInventoryToCsv(
       filteredInventory,
-      user?.stationName || 'stanice',
+      user?.stationName || 'jednotka',
       categoryMap,
       modelMap
     );
@@ -1249,7 +1249,7 @@ export default function App() {
           <Suspense
             fallback={
               <div className="py-12 text-center text-sm text-slate-500">
-                Načítání týmu stanice...
+                Načítání týmu jednotky...
               </div>
             }
           >

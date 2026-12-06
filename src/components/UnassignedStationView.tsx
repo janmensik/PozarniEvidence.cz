@@ -64,10 +64,10 @@ const UnassignedStationView: React.FC<UnassignedStationViewProps> = ({
             <Building2 className="h-5 w-5" />
           </div>
           <h1 className="mt-4 text-xl font-bold tracking-tight text-slate-900">
-            Účet není připojen k žádné stanici
+            Účet není připojen k žádné jednotce
           </h1>
           <p className="mt-1.5 text-sm leading-relaxed text-slate-500">
-            Přihlášený účet <span className="font-medium text-slate-700">{user.email}</span> aktuálně nepatří k žádné hasičské jednotce. Přijměte pozvánku od správce stanice, nebo založte vlastní novou stanici.
+            Přihlášený účet <span className="font-medium text-slate-700">{user.email}</span> aktuálně nepatří k žádné hasičské jednotce. Přijměte pozvánku od správce jednotky, nebo založte vlastní novou jednotku.
           </p>
 
           {pendingInvitations.length > 0 && (
@@ -84,7 +84,7 @@ const UnassignedStationView: React.FC<UnassignedStationViewProps> = ({
                 >
                   <div>
                     <div className="text-sm font-semibold text-slate-900">
-                      {inv.stationName || 'Hasičská stanice'}
+                      {inv.stationName || 'Hasičská jednotka'}
                     </div>
                     <div className="mt-0.5 text-xs text-slate-600">
                       Role: <strong>{getRoleLabel(inv.role)}</strong>
@@ -113,7 +113,7 @@ const UnassignedStationView: React.FC<UnassignedStationViewProps> = ({
             >
               <Plus className="h-4 w-4 text-red-600" />
               <span>
-                {busyId === 'create' ? 'Zakládání stanice...' : 'Založit vlastní hasičskou stanici'}
+                {busyId === 'create' ? 'Zakládání jednotky...' : 'Založit vlastní jednotku (JSDH)'}
               </span>
             </button>
           </div>

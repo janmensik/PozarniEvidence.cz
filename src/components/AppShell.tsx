@@ -32,10 +32,10 @@ export type AppView =
   | 'qr-labels';
 
 const PAGE_META: Record<AppView, { title: string; breadcrumb: string }> = {
-  dashboard: { title: 'Přehled stanice', breadcrumb: 'Přehled' },
+  dashboard: { title: 'Přehled jednotky', breadcrumb: 'Přehled' },
   inventory: { title: 'Inventář vybavení', breadcrumb: 'Inventář' },
   catalog: { title: 'Globální katalog', breadcrumb: 'Globální katalog' },
-  team: { title: 'Tým stanice', breadcrumb: 'Tým stanice' },
+  team: { title: 'Tým jednotky', breadcrumb: 'Tým jednotky' },
   'admin-users': { title: 'Správa uživatelů', breadcrumb: 'Správa uživatelů' },
   add: { title: 'Nové vybavení', breadcrumb: 'Inventář / Přidat' },
   edit: { title: 'Úprava vybavení', breadcrumb: 'Inventář / Upravit' },
@@ -124,7 +124,7 @@ const AppShell: React.FC<AppShellProps> = ({
       ? [
           {
             id: 'team' as AppView,
-            label: 'Tým stanice',
+            label: 'Tým jednotky',
             icon: Users,
             isActive: view === 'team',
           },
@@ -202,7 +202,7 @@ const AppShell: React.FC<AppShellProps> = ({
               className="mt-3 flex min-h-[38px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
             >
               <Settings className="h-3.5 w-3.5" />
-              <span>Nastavení stanice</span>
+              <span>Nastavení jednotky</span>
             </button>
           )}
         </div>

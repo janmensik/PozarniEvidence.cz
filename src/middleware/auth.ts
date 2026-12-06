@@ -96,7 +96,7 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
 export const requireStation = (req: AuthRequest, res: Response, next: NextFunction) => {
   if (!req.dbUser?.stationId) {
     res.status(403).json({
-      error: 'Váš účet není připojen k žádné hasičské stanici.',
+      error: 'Váš účet není připojen k žádné hasičské jednotce.',
     });
     return;
   }
@@ -120,7 +120,7 @@ export const requireManager = (req: AuthRequest, res: Response, next: NextFuncti
     (req.dbUser.role !== 'admin' && req.dbUser.role !== 'manager')
   ) {
     res.status(403).json({
-      error: 'Tato operace vyžaduje oprávnění správce stanice (Správce nebo Admin).',
+      error: 'Tato operace vyžaduje oprávnění správce jednotky (Správce nebo Admin).',
     });
     return;
   }
@@ -136,7 +136,7 @@ export const requireSpecialist = (req: AuthRequest, res: Response, next: NextFun
       req.dbUser.role !== 'specialist')
   ) {
     res.status(403).json({
-      error: 'Tato operace vyžaduje oprávnění technika nebo správce stanice.',
+      error: 'Tato operace vyžaduje oprávnění technika nebo správce jednotky.',
     });
     return;
   }

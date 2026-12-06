@@ -168,7 +168,7 @@ const LoginForm: React.FC<LoginFormProps> = ({
                   {invitePreview.valid ? (
                     <>
                       <div className="font-semibold">
-                        Pozvánka do stanice {invitePreview.stationName}
+                        Pozvánka do jednotky {invitePreview.stationName}
                       </div>
                       <div className="mt-0.5">
                         {invitePreview.invitedByName
@@ -234,14 +234,14 @@ const LoginForm: React.FC<LoginFormProps> = ({
             </div>
 
             <h2 className="mt-5 text-xl font-bold tracking-tight text-slate-900">
-              {mode === 'login' ? 'Přihlášení ke stanici' : 'Registrace nového účtu'}
+              {mode === 'login' ? 'Přihlášení k jednotce' : 'Registrace nového účtu'}
             </h2>
             <p className="mt-1 text-sm leading-relaxed text-slate-500">
               {mode === 'login'
                 ? 'Přihlaste se e-mailem a heslem nebo účtem Google.'
                 : invitePreview?.valid
                   ? `Vytvořte si účet pro připojení k jednotce ${invitePreview.stationName}.`
-                  : 'Po registraci se stanete správcem nové hasičské stanice a nastavíte ji od nuly.'}
+                  : 'Po registraci se stanete správcem nové jednotky (JSDH) a nastavíte ji od nuly.'}
             </p>
 
             {error && (

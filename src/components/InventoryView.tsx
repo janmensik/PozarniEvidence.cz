@@ -277,8 +277,8 @@ const InventoryView: React.FC<InventoryViewProps> = ({
           <p className="mt-1 text-sm text-slate-500">
             {inventoryCount === 0
               ? canEditEquipment
-                ? 'Začněte přidáním první položky do evidence stanice.'
-                : 'Stanice zatím nemá evidované žádné vybavení. Přidat jej může Správce, Technik nebo Admin.'
+                ? 'Začněte přidáním první položky do evidence jednotky.'
+                : 'Jednotka zatím nemá evidované žádné vybavení. Přidat jej může Správce, Technik nebo Admin.'
               : 'Zkuste zrušit aktivní filtry nebo upravit vyhledávací dotaz.'}
           </p>
           <div className="mt-5 flex items-center justify-center gap-2.5">

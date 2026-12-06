@@ -199,7 +199,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
       return;
     }
     if (!trimmedStation) {
-      setError('Vyplňte název stanice.');
+      setError('Vyplňte název jednotky.');
       return;
     }
     if (!Number.isFinite(parsedDays) || parsedDays < 0 || parsedDays > 60) {
@@ -207,7 +207,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
       return;
     }
     if (cleanedLocations.length === 0) {
-      setError('Zadejte alespoň jedno umístění (např. CAS 30R, Člun, Stanice · Garáž).');
+      setError('Zadejte alespoň jedno umístění (např. CAS 30R, Člun, Jednotka · Garáž).');
       return;
     }
 
@@ -248,10 +248,10 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-4">
           <div>
             <h2 id="settings-modal-title" className="text-base font-semibold text-slate-900">
-              Nastavení uživatele a stanice
+              Nastavení uživatele a jednotky
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Základní údaje účtu správce a konfigurace hasičské stanice.
+              Základní údaje účtu správce a konfigurace hasičské jednotky (JSDH).
             </p>
           </div>
           <button
@@ -326,7 +326,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
             <section className="space-y-4">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
                 <Building2 className="h-4 w-4 text-slate-400" />
-                <span>Nastavení stanice</span>
+                <span>Nastavení jednotky</span>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -335,14 +335,14 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                     htmlFor="settings-station-name"
                     className="block text-sm font-medium text-slate-700"
                   >
-                    Název stanice
+                    Název jednotky (JSDH)
                   </label>
                   <input
                     id="settings-station-name"
                     type="text"
                     value={stationName}
                     onChange={(e) => setStationName(e.target.value)}
-                    placeholder="např. Centrální stanice 01"
+                    placeholder="např. JSDH Horní Lhota"
                     required
                     className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:ring-2 focus:ring-red-600/15 focus:outline-none"
                   />
@@ -360,7 +360,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="text"
                     value={stationCode}
                     onChange={(e) => setStationCode(e.target.value)}
-                    placeholder="např. JPO II · Stanice 01"
+                    placeholder="např. JPO II / JPO III"
                     className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:ring-2 focus:ring-red-600/15 focus:outline-none"
                   />
                 </div>
@@ -371,7 +371,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                   htmlFor="settings-station-address"
                   className="block text-sm font-medium text-slate-700"
                 >
-                  Adresa stanice
+                  Adresa jednotky / zbrojnice
                 </label>
                 <input
                   id="settings-station-address"
@@ -413,7 +413,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
                   <MapPin className="h-4 w-4 text-slate-400" />
-                  <span>Umístění na stanici / vozidla</span>
+                  <span>Umístění v jednotce / vozidla</span>
                 </div>
                 <span className="font-mono text-xs text-slate-500 tabular-nums">
                   {locations.length} položek

@@ -28,11 +28,11 @@ export function getRoleLabel(role: UserRole | string): string {
 export function getRoleDescription(role: UserRole | string): string {
   switch (role) {
     case 'admin':
-      return 'Globální katalog, všichni uživatelé, správa stanice a změna kódů QR';
+      return 'Globální katalog, všichni uživatelé, správa jednotky a změna kódů QR';
     case 'manager':
-      return 'Správa stanice, umístění, členů týmu a vybavení (bez změny kódů QR)';
+      return 'Správa jednotky, umístění, členů týmu a vybavení (bez změny kódů QR)';
     case 'specialist':
-      return 'Úprava vybavení stanice, změna kódů QR, vlastní a hromadné kontroly';
+      return 'Úprava vybavení jednotky, změna kódů QR, vlastní a hromadné kontroly';
     case 'user':
     default:
       return 'Pouze prohlížení inventáře a zapisování periodických kontrol a údržby';
@@ -214,8 +214,11 @@ export function suggestPlacePrefix(name: string, usedPrefixes: Iterable<string> 
     }
   };
 
-  // If named "Stanice · Garáž" / "Stanice · Sklad", prioritize the distinguishing sub-location word
-  if (tokens.length >= 2 && tokens[0] === 'STANICE') {
+  // If named "Jednotka · Garáž" / "Zbrojnice · Sklad" (or legacy "Stanice · ..."), prioritize the distinguishing sub-location word
+  if (
+    tokens.length >= 2 &&
+    (tokens[0] === 'JEDNOTKA' || tokens[0] === 'ZBROJNICE' || tokens[0] === 'STANICE')
+  ) {
     const subSafe = safeOf(tokens[1]);
     if (subSafe.length >= 2) {
       pushCandidate(`${subSafe[0]}${subSafe[1]}`);
@@ -714,7 +717,7 @@ export function exportInventoryToCsv(
 
   const link = document.createElement('a');
   link.href = url;
-  link.download = `pozarni-evidence-inventar-${safeStation || 'stanice'}-${dateStamp}.csv`;
+  link.download = `pozarni-evidence-inventar-${safeStation || 'jednotka'}-${dateStamp}.csv`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

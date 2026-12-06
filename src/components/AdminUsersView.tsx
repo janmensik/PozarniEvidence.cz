@@ -149,10 +149,10 @@ const AdminUsersView: React.FC<AdminUsersViewProps> = ({
             <span>Globální administrace</span>
           </div>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
-            Správa všech uživatelů a stanic
+            Správa všech uživatelů a jednotek
           </h1>
           <p className="mt-1 text-sm text-slate-500 tabular-nums">
-            Celkem {users.length} uživatelů v {stations.length} hasičských stanicích
+            Celkem {users.length} uživatelů v {stations.length} hasičských jednotkách
           </p>
         </div>
 
@@ -184,7 +184,7 @@ const AdminUsersView: React.FC<AdminUsersViewProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Hledat podle jména, e-mailu nebo stanice..."
+            placeholder="Hledat podle jména, e-mailu nebo jednotky..."
             className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-4 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-red-600 focus:ring-2 focus:ring-red-600/15 focus:outline-none"
           />
         </div>
@@ -287,7 +287,7 @@ const AdminUsersView: React.FC<AdminUsersViewProps> = ({
 
                     <div className="md:col-span-3">
                       <select
-                        aria-label={`Stanice pro ${u.email}`}
+                        aria-label={`Jednotka pro ${u.email}`}
                         value={draft.stationId}
                         onChange={(e) =>
                           setDrafts((prev) => ({
@@ -297,7 +297,7 @@ const AdminUsersView: React.FC<AdminUsersViewProps> = ({
                         }
                         className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-red-600 focus:outline-none"
                       >
-                        <option value="">Nepřiřazeno k žádné stanici</option>
+                        <option value="">Nepřiřazeno k žádné jednotce</option>
                         {stations.map((st) => (
                           <option key={st.id} value={st.id}>
                             {st.name}
@@ -343,7 +343,7 @@ const AdminUsersView: React.FC<AdminUsersViewProps> = ({
         <div className="flex items-center gap-2 border-b border-slate-100 px-6 py-4">
           <Building2 className="h-4 w-4 text-slate-500" />
           <h2 className="text-base font-semibold text-slate-900">
-            Registrované hasičské stanice ({stations.length})
+            Registrované jednotky ({stations.length})
           </h2>
         </div>
 

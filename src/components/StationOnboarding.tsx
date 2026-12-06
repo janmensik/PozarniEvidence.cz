@@ -22,8 +22,8 @@ interface StationOnboardingProps {
 const SUGGESTED_PLACES = [
   'CAS 20',
   'DA (Dopravní automobil)',
-  'Stanice · Garáž',
-  'Stanice · Sklad',
+  'Jednotka · Garáž',
+  'Jednotka · Sklad',
   'Technický přívěs',
 ];
 
@@ -34,7 +34,9 @@ const StationOnboarding: React.FC<StationOnboardingProps> = ({
   onLogout,
 }) => {
   const [stationName, setStationName] = useState(
-    initialSettings.stationName && initialSettings.stationName !== 'Nová hasičská stanice'
+    initialSettings.stationName &&
+      initialSettings.stationName !== 'Nová hasičská stanice' &&
+      initialSettings.stationName !== 'Nová jednotka'
       ? initialSettings.stationName
       : ''
   );
@@ -106,7 +108,7 @@ const StationOnboarding: React.FC<StationOnboardingProps> = ({
 
     const trimmedStation = stationName.trim();
     if (!trimmedStation) {
-      setError('Zadejte název Vaší hasičské stanice / jednotky.');
+      setError('Zadejte název Vaší jednotky (JSDH).');
       return;
     }
 
@@ -180,7 +182,7 @@ const StationOnboarding: React.FC<StationOnboardingProps> = ({
         },
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Nepodařilo se uložit nastavení stanice.');
+      setError(err instanceof Error ? err.message : 'Nepodařilo se uložit nastavení jednotky.');
     } finally {
       setSaving(false);
     }
@@ -216,13 +218,13 @@ const StationOnboarding: React.FC<StationOnboardingProps> = ({
           <div className="border-b border-slate-100 pb-5">
             <div className="inline-flex items-center gap-2 text-xs font-semibold text-red-700">
               <Building2 className="h-4 w-4" />
-              <span>Založení nové hasičské stanice</span>
+              <span>Založení nové jednotky (JSDH)</span>
             </div>
             <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
               Nastavte svou jednotku od nuly
             </h1>
             <p className="mt-1.5 text-sm leading-relaxed text-slate-500">
-              Jste správcem této nové stanice. Zadejte její název a výchozí umístění (vozidla, sklady, garáž). Poté budete moci přidávat vybavení a pozvat ostatní členy týmu.
+              Jste správcem této nové jednotky. Zadejte její název a výchozí umístění (vozidla, sklady, garáž). Poté budete moci přidávat vybavení a pozvat ostatní členy týmu.
             </p>
           </div>
 
@@ -243,7 +245,7 @@ const StationOnboarding: React.FC<StationOnboardingProps> = ({
                   htmlFor="onboard-station-name"
                   className="block text-sm font-medium text-slate-700"
                 >
-                  Název stanice / JSDH *
+                  Název jednotky (JSDH) *
                 </label>
                 <input
                   id="onboard-station-name"
@@ -319,14 +321,14 @@ const StationOnboarding: React.FC<StationOnboardingProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
                   <MapPin className="h-4 w-4 text-red-600" />
-                  <span>Umístění na stanici / vozidla *</span>
+                  <span>Umístění v jednotce / vozidla *</span>
                 </div>
                 <span className="font-mono text-xs text-slate-500 tabular-nums">
                   {locations.length} přidáno
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                Přidejte vozidla a prostory stanice. Každé umístění má unikátní 2znakový prefix, kterým začínají 6znakové kódy vybavení (0–9 a 17 písmen; podobné znaky O/Q→0, I/L→1, Z→2, S→5, G→6, B→8, U→V se opraví automaticky).
+                Přidejte vozidla a prostory jednotky. Každé umístění má unikátní 2znakový prefix, kterým začínají 6znakové kódy vybavení (0–9 a 17 písmen; podobné znaky O/Q→0, I/L→1, Z→2, S→5, G→6, B→8, U→V se opraví automaticky).
               </p>
 
               {prefixHint && (
@@ -443,7 +445,7 @@ const StationOnboarding: React.FC<StationOnboardingProps> = ({
                 disabled={saving}
                 className="min-h-[44px] whitespace-nowrap rounded-xl bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-60"
               >
-                {saving ? 'Zakládání stanice...' : 'Dokončit nastavení a vstoupit'}
+                {saving ? 'Zakládání jednotky...' : 'Dokončit nastavení a vstoupit'}
               </button>
             </div>
           </form>

@@ -138,14 +138,14 @@ export const settingsBodySchema = z.object({
   userName: z.string().trim().max(120).optional(),
   userEmail: z.string().trim().max(254).optional(),
   stationSettings: z.object({
-    stationName: z.string().trim().min(1, 'Zadejte platný název stanice.').max(150),
+    stationName: z.string().trim().min(1, 'Zadejte platný název jednotky.').max(150),
     stationCode: z.string().trim().max(100).optional().default(''),
     stationAddress: z.string().trim().max(200).optional().default(''),
     warningDaysBeforeDue: z.coerce.number().int().min(0).max(60).optional().default(3),
     onboardingCompleted: z.boolean().optional(),
     locations: z
       .array(stationLocationInputSchema)
-      .min(1, 'Musí zůstat nastaveno alespoň jedno umístění stanice.')
+      .min(1, 'Musí zůstat nastaveno alespoň jedno umístění jednotky.')
       .max(100),
   }),
 });

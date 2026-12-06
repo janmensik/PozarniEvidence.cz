@@ -66,8 +66,8 @@ export const DEFAULT_STATION_LOCATIONS: StationLocation[] = [
   { id: 'loc-cas-30r', name: 'CAS 30R', codePrefix: 'CA', sortOrder: 0 },
   { id: 'loc-da', name: 'DA (Dopravní automobil)', codePrefix: 'DA', sortOrder: 1 },
   { id: 'loc-boat', name: 'Člun', codePrefix: 'CN', sortOrder: 2 },
-  { id: 'loc-garage', name: 'Stanice · Garáž', codePrefix: 'AR', sortOrder: 3 },
-  { id: 'loc-storage', name: 'Stanice · Sklad', codePrefix: 'KA', sortOrder: 4 },
+  { id: 'loc-garage', name: 'Jednotka · Garáž', codePrefix: 'AR', sortOrder: 3 },
+  { id: 'loc-storage', name: 'Jednotka · Sklad', codePrefix: 'KA', sortOrder: 4 },
   { id: 'loc-trailer', name: 'Technický přívěs', codePrefix: 'TP', sortOrder: 5 },
 ];
 
@@ -402,8 +402,8 @@ export async function ensureAppSeeded(): Promise<void> {
         .insert(stations)
         .values({
           id: DEFAULT_STATION_ID,
-          name: 'Centrální stanice 01',
-          code: 'JPO II · Stanice 01',
+          name: 'JSDH Jednotka 01',
+          code: 'JPO II · Jednotka 01',
           address: '',
           warningDaysBeforeDue: 3,
           onboardingCompleted: true,
@@ -847,7 +847,7 @@ export async function registerPasswordUser(params: {
         assignedRole = 'manager';
         await tx.insert(stations).values({
           id: targetStationId,
-          name: 'Nová hasičská stanice',
+          name: 'Nová jednotka',
           code: '',
           address: '',
           warningDaysBeforeDue: 3,
@@ -1077,7 +1077,7 @@ export async function getOrCreateGoogleUser(params: {
             assignedRole = 'manager';
             await tx.insert(stations).values({
               id: targetStationId,
-              name: 'Nová hasičská stanice',
+              name: 'Nová jednotka',
               code: '',
               address: '',
               warningDaysBeforeDue: 3,
@@ -1154,7 +1154,7 @@ export async function createStationForUnassignedUser(uid: string): Promise<DbUse
       throw new DomainError('Uživatel nebyl nalezen.', 404);
     }
     if (userRow.stationId) {
-      throw new DomainError('Uživatel je již přiřazen k hasičské stanici.', 409);
+      throw new DomainError('Uživatel je již přiřazen k hasičské jednotce.', 409);
     }
 
     await db.transaction(async (tx) => {
@@ -1162,7 +1162,7 @@ export async function createStationForUnassignedUser(uid: string): Promise<DbUse
       const newStationId = generateStationId();
       await tx.insert(stations).values({
         id: newStationId,
-        name: 'Nová hasičská stanice',
+        name: 'Nová jednotka',
         code: '',
         address: '',
         warningDaysBeforeDue: 3,
@@ -1205,11 +1205,11 @@ export async function updateUserAndStationSettings(
 ): Promise<{ user: User; stationSettings: StationSettings }> {
   try {
     if (!dbUser.stationId) {
-      throw new DomainError('Uživatel není přiřazen k žádné stanici.', 400);
+      throw new DomainError('Uživatel není přiřazen k žádné jednotce.', 400);
     }
     const stationId = dbUser.stationId;
     const cleanStationName =
-      payload.stationSettings.stationName.trim() || dbUser.stationName || 'Hasičská stanice';
+      payload.stationSettings.stationName.trim() || dbUser.stationName || 'Hasičská jednotka';
     const cleanStationCode = payload.stationSettings.stationCode.trim().slice(0, 100);
     const cleanStationAddress = payload.stationSettings.stationAddress.trim().slice(0, 200);
     const warningDays = Math.max(
@@ -1218,7 +1218,7 @@ export async function updateUserAndStationSettings(
     );
     const cleanedLocations = sanitizeIncomingLocations(payload.stationSettings.locations);
     if (cleanedLocations.length === 0) {
-      throw new DomainError('Musí zůstat nastaveno alespoň jedno umístění stanice.', 400);
+      throw new DomainError('Musí zůstat nastaveno alespoň jedno umístění jednotky.', 400);
     }
     const cleanUserName = payload.userName.trim().slice(0, 120) || dbUser.name;
     const cleanUserEmail = payload.userEmail.trim() || dbUser.email;
@@ -1483,7 +1483,7 @@ export async function inviteOrConnectUserToStation(
 > {
   try {
     if (!actor.stationId) {
-      throw new DomainError('Nejste přiřazeni k žádné stanici.', 400);
+      throw new DomainError('Nejste přiřazeni k žádné jednotce.', 400);
     }
     const stationId = actor.stationId;
     const cleanEmail = params.email.trim();
@@ -1505,7 +1505,7 @@ export async function inviteOrConnectUserToStation(
     const existingUser = existingRows[0];
 
     if (existingUser && existingUser.stationId === stationId) {
-      throw new DomainError('Tento uživatel je již připojen k Vaší stanici.', 409);
+      throw new DomainError('Tento uživatel je již připojen k Vaší jednotce.', 409);
     }
 
     // If user exists and is currently disconnected (stationId === null), connect immediately
@@ -1641,7 +1641,7 @@ export async function acceptStationInvitation(
           );
           if (otherManagers.length === 0 && peers.length > 1) {
             throw new DomainError(
-              'Jste jediným správcem své současné stanice. Nejprve předejte roli správce jinému členovi.',
+              'Jste jediným správcem své současné jednotky. Nejprve předejte roli správce jinému členovi.',
               409
             );
           }
@@ -1683,7 +1683,7 @@ export async function updateStationMemberRole(
 ): Promise<StationMember> {
   try {
     if (!actor.stationId) {
-      throw new DomainError('Nejste přiřazeni k žádné stanici.', 400);
+      throw new DomainError('Nejste přiřazeni k žádné jednotce.', 400);
     }
     if (!VALID_STATION_ROLES.includes(nextRole)) {
       throw new DomainError('Neplatná role uživatele.', 400);
@@ -1699,10 +1699,10 @@ export async function updateStationMemberRole(
 
       const target = targetRows[0];
       if (!target) {
-        throw new DomainError('Uživatel nebyl v této stanici nalezen.', 404);
+        throw new DomainError('Uživatel nebyl v této jednotce nalezen.', 404);
       }
       if (target.role === 'admin') {
-        throw new DomainError('Roli globálního administrátora nelze měnit v týmu stanice.', 403);
+        throw new DomainError('Roli globálního administrátora nelze měnit v týmu jednotky.', 403);
       }
 
       if (target.role === 'manager' && nextRole !== 'manager') {
@@ -1714,7 +1714,7 @@ export async function updateStationMemberRole(
           (u) => u.uid !== targetUid && (u.role === 'manager' || u.role === 'admin')
         );
         if (remainingManagers.length === 0) {
-          throw new DomainError('Stanice musí mít alespoň jednoho správce.', 409);
+          throw new DomainError('Jednotka musí mít alespoň jednoho správce.', 409);
         }
       }
 
@@ -1753,7 +1753,7 @@ export async function disconnectStationMember(
 ): Promise<void> {
   try {
     if (!actor.stationId) {
-      throw new DomainError('Nejste přiřazeni k žádné stanici.', 400);
+      throw new DomainError('Nejste přiřazeni k žádné jednotce.', 400);
     }
     const stationId = actor.stationId;
 
@@ -1766,13 +1766,13 @@ export async function disconnectStationMember(
 
       const target = targetRows[0];
       if (!target) {
-        throw new DomainError('Uživatel nebyl v této stanici nalezen.', 404);
+        throw new DomainError('Uživatel nebyl v této jednotce nalezen.', 404);
       }
       if (target.role === 'admin' && actor.role !== 'admin') {
-        throw new DomainError('Globálního administrátora nemůže správce stanice odpojit.', 403);
+        throw new DomainError('Globálního administrátora nemůže správce jednotky odpojit.', 403);
       }
       if (target.uid === actor.uid) {
-        throw new DomainError('Nemůžete odpojit vlastní účet ze stanice.', 400);
+        throw new DomainError('Nemůžete odpojit vlastní účet z jednotky.', 400);
       }
 
       if (target.role === 'manager' || target.role === 'admin') {
@@ -1784,7 +1784,7 @@ export async function disconnectStationMember(
           (u) => u.uid !== targetUid && (u.role === 'manager' || u.role === 'admin')
         );
         if (remainingManagers.length === 0) {
-          throw new DomainError('Nelze odpojit posledního správce stanice.', 409);
+          throw new DomainError('Nelze odpojit posledního správce jednotky.', 409);
         }
       }
 
@@ -1933,7 +1933,7 @@ export async function adminUpdateUser(
             .where(eq(stations.id, patch.stationId))
             .limit(1);
           if (!stRows[0]) {
-            throw new DomainError('Vybraná hasičská stanice neexistuje.', 404);
+            throw new DomainError('Vybraná jednotka neexistuje.', 404);
           }
           nextStationId = stRows[0].id;
         }
@@ -2656,7 +2656,7 @@ export async function createMaintenanceLog(
       .limit(1);
 
     if (!ownedItem[0]) {
-      throw new DomainError('Vybavení nebylo v této stanici nalezeno.', 404);
+      throw new DomainError('Vybavení nebylo v této jednotce nalezeno.', 404);
     }
 
     const inserted = await db
@@ -2714,7 +2714,7 @@ export async function recordIndividualEquipmentCheck(
 
       const item = rows[0];
       if (!item) {
-        throw new DomainError('Vybavení nebylo v této stanici nalezeno.', 404);
+        throw new DomainError('Vybavení nebylo v této jednotce nalezeno.', 404);
       }
 
       const nextCheck = addDays(effectiveDate, item.maintenanceFrequency);

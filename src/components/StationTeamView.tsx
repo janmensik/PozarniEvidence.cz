@@ -55,7 +55,7 @@ const StationTeamView: React.FC<StationTeamViewProps> = ({
       setMembers(data.members);
       setInvitations(data.invitations);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Nepodařilo se načíst tým stanice.');
+      setError(err instanceof Error ? err.message : 'Nepodařilo se načíst tým jednotky.');
     } finally {
       setLoading(false);
     }
@@ -97,7 +97,7 @@ const StationTeamView: React.FC<StationTeamViewProps> = ({
       if (result.mode === 'connected' && result.member) {
         onNotify(
           'success',
-          `Uživatel ${result.member.name} (${result.member.email}) byl připojen k Vaší stanici.`
+          `Uživatel ${result.member.name} (${result.member.email}) byl připojen k Vaší jednotce.`
         );
       } else {
         setLastInviteResult(result);
@@ -142,7 +142,7 @@ const StationTeamView: React.FC<StationTeamViewProps> = ({
     try {
       await apiService.disconnectStationMember(target.uid);
       setMembers((prev) => prev.filter((m) => m.uid !== target.uid));
-      onNotify('info', `Uživatel ${target.name} byl odpojen ze stanice.`);
+      onNotify('info', `Uživatel ${target.name} byl odpojen z jednotky.`);
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Nepodařilo se odpojit uživatele.');
     } finally {
@@ -167,9 +167,9 @@ const StationTeamView: React.FC<StationTeamViewProps> = ({
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Tým stanice</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Tým jednotky</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Správa členů, rolí a pozvánek pro stanici {stationName}
+            Správa členů, rolí a pozvánek pro jednotku {stationName}
           </p>
         </div>
         <button
@@ -199,7 +199,7 @@ const StationTeamView: React.FC<StationTeamViewProps> = ({
           <h2>Přidat nebo pozvat uživatele</h2>
         </div>
         <p className="mt-1 text-xs leading-relaxed text-slate-500">
-          Zadejte e-mail uživatele. Pokud již má účet bez stanice, připojí se ihned. Pokud účet ještě nemá, vytvoří se pozvánka a odešle se žádost o připojení e-mailem.
+          Zadejte e-mail uživatele. Pokud již má účet bez jednotky, připojí se ihned. Pokud účet ještě nemá, vytvoří se pozvánka a odešle se žádost o připojení e-mailem.
         </p>
 
         <form onSubmit={handleInviteSubmit} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-12">
@@ -220,7 +220,7 @@ const StationTeamView: React.FC<StationTeamViewProps> = ({
 
           <div className="sm:col-span-3">
             <label htmlFor="invite-role" className="block text-xs font-medium text-slate-700">
-              Role ve stanici
+              Role v jednotce
             </label>
             <select
               id="invite-role"
@@ -304,7 +304,7 @@ const StationTeamView: React.FC<StationTeamViewProps> = ({
           <div className="flex items-center gap-2">
             <Users className="h-4 w-4 text-slate-500" />
             <h2 className="text-base font-semibold text-slate-900">
-              Členové stanice ({members.length})
+              Členové jednotky ({members.length})
             </h2>
           </div>
         </div>
@@ -381,7 +381,7 @@ const StationTeamView: React.FC<StationTeamViewProps> = ({
                         type="button"
                         disabled={busyUid === member.uid}
                         onClick={() => setPendingDisconnect(member)}
-                        title="Odpojit uživatele ze stanice"
+                        title="Odpojit uživatele z jednotky"
                         className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-red-600 transition-colors hover:border-red-200 hover:bg-red-50 disabled:opacity-50"
                       >
                         <UserMinus className="h-3.5 w-3.5" />
@@ -403,7 +403,7 @@ const StationTeamView: React.FC<StationTeamViewProps> = ({
             Čekající pozvánky ({invitations.length})
           </h2>
           <p className="text-xs text-slate-500">
-            Pozvaný uživatel se po registraci nebo přihlášení se stejným e-mailem automaticky připojí ke stanici.
+            Pozvaný uživatel se po registraci nebo přihlášení se stejným e-mailem automaticky připojí k jednotce.
           </p>
         </div>
 
@@ -465,10 +465,10 @@ const StationTeamView: React.FC<StationTeamViewProps> = ({
 
       <ConfirmDialog
         open={Boolean(pendingDisconnect)}
-        title="Odpojit uživatele ze stanice?"
+        title="Odpojit uživatele z jednotky?"
         description={
           pendingDisconnect
-            ? `Uživatel ${pendingDisconnect.name} (${pendingDisconnect.email}) ztratí přístup k inventáři a kontrolám stanice ${stationName}.`
+            ? `Uživatel ${pendingDisconnect.name} (${pendingDisconnect.email}) ztratí přístup k inventáři a kontrolám jednotky ${stationName}.`
             : ''
         }
         confirmLabel="Odpojit"

@@ -740,13 +740,13 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
                   </ul>
                 ) : (
                   <p className="mt-2 text-xs text-slate-400">
-                    Tento model nemá v globálním katalogu zadané žádné kontrolní body. Kliknutím na „Přizpůsobit kontroly“ můžete zadat vlastní úkony stanice.
+                    Tento model nemá v globálním katalogu zadané žádné kontrolní body. Kliknutím na „Přizpůsobit kontroly“ můžete zadat vlastní úkony jednotky.
                   </p>
                 )
               ) : (
                 <div className="mt-3 space-y-2.5">
                   <p className="text-xs text-slate-500">
-                    Tyto úkony platí pouze pro tento konkrétní kus ve Vaší stanici a neovlivní globální katalog.
+                    Tyto úkony platí pouze pro tento konkrétní kus ve Vaší jednotce a neovlivní globální katalog.
                   </p>
                   {customChecks.length === 0 ? (
                     <div className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
@@ -1009,7 +1009,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
 
             <div>
               <label htmlFor="eq-name" className="block text-sm font-medium text-slate-700">
-                Označení kusu na stanici
+                Označení kusu v jednotce
               </label>
               <input
                 id="eq-name"
@@ -1067,7 +1067,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
           <div>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <label htmlFor="eq-location" className="block text-sm font-medium text-slate-700">
-                Umístění na stanici / ve vozidle
+                Umístění v jednotce / ve vozidle
               </label>
               {canManageLocations && onManageLocations && (
                 <button

@@ -390,7 +390,7 @@ async function startServer() {
             inviteUrl,
             mailtoUrl: buildInvitationMailtoUrl({
               toEmail: inv.email,
-              stationName: req.dbUser!.stationName || 'Hasičská stanice',
+              stationName: req.dbUser!.stationName || 'Hasičská jednotka',
               inviterName: inv.invitedByName || req.dbUser!.name,
               role: inv.role,
               inviteUrl,
@@ -425,7 +425,7 @@ async function startServer() {
       const inviteUrl = `${origin}/?invite=${encodeURIComponent(result.invitation.token)}`;
       const mailParams = {
         toEmail: result.invitation.email,
-        stationName: req.dbUser!.stationName || 'Hasičská stanice',
+        stationName: req.dbUser!.stationName || 'Hasičská jednotka',
         inviterName: req.dbUser!.name,
         role: result.invitation.role,
         inviteUrl,

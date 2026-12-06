@@ -178,7 +178,7 @@ const MaintenanceHistory: React.FC<MaintenanceHistoryProps> = ({
       <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900">
-            {equipment ? `Historie kontrol — ${equipment.name}` : 'Protokol kontrol stanice'}
+            {equipment ? `Historie kontrol — ${equipment.name}` : 'Protokol kontrol jednotky'}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             {equipment ? (

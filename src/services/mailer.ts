@@ -26,11 +26,11 @@ function escapeHtml(value: string): string {
 
 export function buildInvitationMailtoUrl(params: InvitationEmailParams): string {
   const roleLabel = getRoleLabel(params.role);
-  const subject = `Pozvánka do stanice ${params.stationName} – PožárníEvidence`;
+  const subject = `Pozvánka do jednotky ${params.stationName} – PožárníEvidence`;
   const body = [
     `Dobrý den,`,
     ``,
-    `${params.inviterName} Vás pozval(a) do hasičské stanice ${params.stationName} v aplikaci PožárníEvidence v roli ${roleLabel}.`,
+    `${params.inviterName} Vás pozval(a) do jednotky ${params.stationName} v aplikaci PožárníEvidence v roli ${roleLabel}.`,
     ``,
     `Pro připojení a vytvoření účtu otevřete tento odkaz:`,
     params.inviteUrl,
@@ -59,14 +59,14 @@ export async function sendStationInvitationEmail(
   const from = process.env.SMTP_FROM?.trim() || user || 'noreply@pozarni-evidence.local';
 
   const roleLabel = getRoleLabel(params.role);
-  const subject = `Pozvánka do stanice ${params.stationName} – PožárníEvidence`;
+  const subject = `Pozvánka do jednotky ${params.stationName} – PožárníEvidence`;
   const text = [
     `Dobrý den,`,
     ``,
-    `${params.inviterName} Vás pozval(a) do hasičské stanice ${params.stationName} v aplikaci PožárníEvidence.`,
+    `${params.inviterName} Vás pozval(a) do jednotky ${params.stationName} v aplikaci PožárníEvidence.`,
     `Přiřazená role: ${roleLabel}`,
     ``,
-    `Pro připojení ke stanici se přihlaste nebo vytvořte účet na adrese:`,
+    `Pro připojení k jednotce se přihlaste nebo vytvořte účet na adrese:`,
     params.inviteUrl,
     ``,
     `Platnost pozvánky je 14 dní.`,
@@ -84,13 +84,13 @@ export async function sendStationInvitationEmail(
         <div style="font-size: 12px; color: #cbd5e1; margin-top: 2px;">Evidence a revize zásahové techniky</div>
       </div>
       <div style="border: 1px solid #e2e8f0; border-top: none; border-radius: 0 0 12px 12px; padding: 24px; background: #ffffff;">
-        <h2 style="margin: 0 0 12px; font-size: 18px; color: #0f172a;">Pozvánka do stanice ${safeStation}</h2>
+        <h2 style="margin: 0 0 12px; font-size: 18px; color: #0f172a;">Pozvánka do jednotky ${safeStation}</h2>
         <p style="margin: 0 0 14px; font-size: 14px; color: #334155;">
-          <strong>${safeInviter}</strong> Vás zve do evidence vybavení hasičské stanice <strong>${safeStation}</strong> s rolí <strong>${safeRole}</strong>.
+          <strong>${safeInviter}</strong> Vás zve do evidence vybavení jednotky <strong>${safeStation}</strong> s rolí <strong>${safeRole}</strong>.
         </p>
         <p style="margin: 0 0 20px;">
           <a href="${safeUrl}" style="display: inline-block; background: #dc2626; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 12px 20px; border-radius: 10px;">
-            Připojit se ke stanici
+            Připojit se k jednotce
           </a>
         </p>
         <p style="margin: 0 0 8px; font-size: 12px; color: #64748b;">
