@@ -2,6 +2,7 @@ import 'dotenv/config';
 import compression from 'compression';
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
+import fs from 'fs';
 import helmet from 'helmet';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -808,15 +809,31 @@ async function startServer() {
 
   // --- Frontend Serving (Vite dev middleware or static dist build) ---
 
-  if (process.env.NODE_ENV !== 'production') {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(__dirname, 'dist');
+  const distDir = path.resolve(__dirname, 'dist');
+  const hasDistBuild = fs.existsSync(path.join(distDir, 'index.html'));
+  const isDevServer =
+    process.env.NODE_ENV === 'development' || process.env.npm_lifecycle_event === 'dev';
+  const shouldUseViteDev = process.env.NODE_ENV !== 'production' && (isDevServer || !hasDistBuild);
+
+  let mountedViteDev = false;
+  if (shouldUseViteDev) {
+    try {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+      mountedViteDev = true;
+    } catch (err) {
+      if (!hasDistBuild) {
+        throw err;
+      }
+      console.warn('Vite dev middleware unavailable; falling back to static dist build.');
+    }
+  }
+
+  if (!mountedViteDev) {
     app.use(
       '/assets',
       express.static(path.join(distDir, 'assets'), {
