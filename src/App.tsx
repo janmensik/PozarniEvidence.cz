@@ -25,6 +25,8 @@ import {
 } from './services/googleAuth';
 import {
   STATUS_PRIORITY,
+  autoCorrectCodeChars,
+  autoCorrectEquipmentId,
   canChangeEquipmentCodeRole,
   canEditEquipmentRole,
   canManageStationRole,
@@ -562,11 +564,19 @@ export default function App() {
 
   const filteredInventory = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
+    const correctedCodeQuery =
+      q && /^[0-9a-z]{2,6}$/i.test(q) ? autoCorrectCodeChars(q).value.toLowerCase() : null;
+    const hasCorrectedFallback = Boolean(correctedCodeQuery && correctedCodeQuery !== q);
+
     const matched = inventory.filter((item) => {
       if (statusFilter !== 'All' && item.status !== statusFilter) return false;
       if (categoryFilter !== 'All' && item.categoryId !== categoryFilter) return false;
       if (!q) return true;
-      return (searchIndexMap.get(item.id) ?? '').includes(q);
+      if ((searchIndexMap.get(item.id) ?? '').includes(q)) return true;
+      if (hasCorrectedFallback && correctedCodeQuery) {
+        return item.id.toLowerCase().includes(correctedCodeQuery);
+      }
+      return false;
     });
 
     return matched.sort((a, b) => {
@@ -978,22 +988,40 @@ export default function App() {
     (scannedId: string) => {
       setShowScanner(false);
       const normalized = scannedId.trim().toUpperCase();
-      const found = inventory.find((i) => i.id.toUpperCase() === normalized);
-      if (found) {
-        setSelectedItem(found);
+      const foundExact = inventory.find((i) => i.id.toUpperCase() === normalized);
+      if (foundExact) {
+        setSelectedItem(foundExact);
         setReturnView('inventory');
         setView('check');
-        pushToast('info', `Načteno vybavení ${found.id} — ${found.name}.`);
+        pushToast('info', `Načteno vybavení ${foundExact.id} — ${foundExact.name}.`);
         return;
       }
 
-      const diag = diagnoseEquipmentId(normalized);
+      const corrected = autoCorrectEquipmentId(normalized);
+      if (corrected.wasCorrected) {
+        const foundCorrected = inventory.find((i) => i.id.toUpperCase() === corrected.id);
+        if (foundCorrected) {
+          setSelectedItem(foundCorrected);
+          setReturnView('inventory');
+          setView('check');
+          pushToast(
+            'info',
+            `Načteno vybavení ${foundCorrected.id} — ${foundCorrected.name} (automaticky opraveno z ${normalized}).`
+          );
+          return;
+        }
+      }
+
+      const effectiveId = corrected.wasCorrected ? corrected.id : normalized;
+      const diag = diagnoseEquipmentId(effectiveId);
       if (diag.validStructured && canEditEquipment) {
-        setUnknownScannedId(normalized);
+        setUnknownScannedId(effectiveId);
       } else if (isValidEquipmentId(normalized) && !diag.validStructured) {
         pushToast(
           'error',
-          `Kód „${normalized}“ nebyl v inventáři nalezen a neprošel kontrolou formátu (možný překlep).`
+          corrected.wasCorrected
+            ? `Kód „${normalized}“ (po opravě „${effectiveId}“) nebyl v inventáři nalezen a neprošel kontrolou formátu (možný překlep).`
+            : `Kód „${normalized}“ nebyl v inventáři nalezen a neprošel kontrolou formátu (možný překlep).`
         );
       } else {
         pushToast('error', `Kód „${scannedId}“ neodpovídá žádné položce v inventáři.`);

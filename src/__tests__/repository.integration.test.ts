@@ -22,7 +22,7 @@ import {
   upsertModel,
   upsertStationEquipment,
 } from '../db/repository.ts';
-import { computeEquipmentCheckChar } from '../utils.ts';
+import { EQUIPMENT_CODE_ALPHABET, computeEquipmentCheckChar } from '../utils.ts';
 import type { Equipment } from '../types.ts';
 
 const hasDbConfig = Boolean(
@@ -42,19 +42,18 @@ describe.skipIf(!hasDbConfig)('PostgreSQL repository integration tests', () => {
   const modelId = `test-mod-${suffix}`;
   const testUserUid = `test-uid-${suffix}`;
 
-  // Pick deterministic valid 6-char codes using safe alphabet (34679ACDEFGHJKLMNPQRTVWXY)
+  // Pick deterministic valid 6-char codes using the 27-char GF(27) safe alphabet
   const randBase = (prefix: string) => {
-    const alphabet = '34679ACDEFGHJKLMNPQRTVWXY';
     const bytes = crypto.randomBytes(3);
-    const u = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+    const u = Array.from(bytes, (b) => EQUIPMENT_CODE_ALPHABET[b % EQUIPMENT_CODE_ALPHABET.length]).join('');
     return makeValidCode(prefix, u);
   };
 
   const eqA1Id = randBase('CA');
   const eqA2Id = randBase('CA');
   const eqA3Id = randBase('DA');
-  const eqB1Id = randBase('GA');
-  const renamedA2Id = randBase('CL');
+  const eqB1Id = randBase('AR');
+  const renamedA2Id = randBase('CN');
 
   const createdStationIds = [stationA, stationB];
 

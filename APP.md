@@ -142,30 +142,32 @@ All newly generated and renamed equipment IDs follow a human-proof, typo-detecti
 ┌────────┬───────────────┬──────────┐
 │ P1  P2 │  R1   R2   R3 │    K     │
 └────────┴───────────────┴──────────┘
-  Place    3 semi-random    Weighted
-  Prefix   safe characters  Mod 25
-  (2 chr)  (15,625 / Place) Check Char
+  Place    3 semi-random    GF(27)
+  Prefix   safe characters  Finite-Field
+  (2 chr)  (19,683 / Place) Check Char
 ```
 
-1. **Ultra-Strict 25-Character Safe Alphabet**:
-   - Permitted characters (25): `34679ACDEFGHJKLMNPQRTVWXY` (5 digits + 20 uppercase letters, including `L`).
-   - Permanently omitted lookalikes / undesirable chars (11): `0`, `O`, `1`, `I`, `2`, `Z`, `5`, `S`, `8`, `B`, `U`.
+1. **27-Character Safe Alphabet & Lookalike Auto-Correction**:
+   - Permitted characters (27 = $3^3$): `0123456789ACDEFHJKMNPRTVWXY` (all 10 digits `0–9` + 17 unambiguous uppercase letters).
+   - Omitted lookalike letters (9): `O`, `Q`, `I`, `L`, `Z`, `S`, `G`, `B`, `U`.
+   - Automatic input/lookup normalization maps lookalikes to their canonical 27-char equivalents: `O/Q → 0`, `I/L → 1`, `Z → 2`, `S → 5`, `G → 6`, `B → 8`, `U → V`.
 2. **2-Character Place Prefix (`P1 P2`)**:
-   - Every Place in `station_locations` owns a unique 2-character prefix (`code_prefix`) drawn from the same 25-character safe alphabet ($25^2 = 625$ unique Places per station).
-   - Smart Czech diacritic-stripping auto-suggestion derives readable prefixes (e.g., `CAS 30R` → `CA`, `DA (Dopravní automobil)` → `DA`, `Člun` → `CL`, `Stanice · Garáž` → `GA`, `Stanice · Sklad` → `KL`, `Technický přívěs` → `TP`), and Managers can customize them in Station Settings or Onboarding.
+   - Every Place in `station_locations` owns a unique 2-character prefix (`code_prefix`) drawn from the same 27-character safe alphabet ($27^2 = 729$ unique Places per station).
+   - Smart Czech diacritic-stripping auto-suggestion derives readable prefixes (e.g., `CAS 30R` → `CA`, `DA (Dopravní automobil)` → `DA`, `Člun` → `CN`, `Stanice · Garáž` → `AR`, `Stanice · Sklad` → `KA`, `Technický přívěs` → `TP`), and Managers can customize them in Station Settings or Onboarding (with instant lookalike auto-correction).
    - When adding or copying an item, selecting or changing its Place automatically updates the generated code prefix (unless manually edited).
 3. **Semi-Random Body (`R1 R2 R3`)**:
-   - 3 randomly selected safe characters yield $25^3 = 15,625$ unique items per Place (15,554 excluding trivial runs; $25^5 = 9,765,625$ total codes across all Places).
-   - Rejects identical triplets (e.g., `AAA`) and direct ascending/descending runs (e.g., `346`, `CDE`) so neighboring items are never sequential ("in direct line").
-4. **Weighted Mod 25 (Radix 2) Check Character (`K`)**:
-   - Computed over the 5-character payload `P1 P2 R1 R2 R3` over the 25-symbol alphabet (`M = 25`) so that $\sum_{i=0}^{5} 2^{5-i} v_i \equiv 0 \pmod{25}$.
-   - Because $\gcd(2, 25) = 1$, $\gcd(2 - 1, 25) = 1$, $\gcd(2^2 - 1, 25) = 1$, and $\gcd(2^3 - 1, 25) = 1$, it mathematically guarantees **100% detection of all single-character substitutions, adjacent transpositions, jump-2, and jump-3 transpositions**.
+   - 3 randomly selected safe characters yield $27^3 = 19,683$ unique items per Place ($19,606$ excluding trivial runs; $27^5 = 14,348,907$ total valid codes across all Places, or $14,292,774$ excluding trivial runs).
+   - Rejects identical triplets (e.g., `AAA`, `000`) and direct ascending/descending runs (e.g., `123`, `CDE`) so neighboring items are never sequential ("in direct line").
+4. **GF(27) Finite-Field Check Character (`K`)**:
+   - Computed over the 5-character payload `P1 P2 R1 R2 R3` in the finite field $\mathbb{F}_{27} = \mathbb{F}_3[x]/(x^3 + 2x + 1)$ so that $\sum_{i=0}^{5} v_i \cdot x^{5-i} = 0$ in $\mathbb{F}_{27}$.
+   - Because $\mathbb{F}_{27}$ is a finite field (no zero divisors) and $x$ is a primitive element (order 26, so $x^0 \dots x^5$ are distinct and nonzero), it mathematically guarantees **100% detection of all single-character substitutions and 100% detection of all two-character transpositions at any distance**.
 5. **Legacy Compatibility, Locked Codes & Moving Places**:
    - Existing legacy equipment codes remain valid, searchable, scannable, and editable untouched.
    - Because each 6-character code is printed on a physical QR sticker attached to the equipment, **existing item codes are locked by default** in the edit form. Only **`admin`** and **`specialist` (Technik)** can unlock and change an existing code (`requireEquipmentCodeChange` on `PUT /api/inventory/:oldId/rename`), and doing so requires two explicit QR-invalidation warning confirmations (once to unlock the field and once before saving).
    - When editing an existing item and changing its Place to one with a different prefix, the original code stays unchanged by default. Admins and Techniks see an optional prompt to unlock and generate a new Place-prefixed code (with the QR sticker warning); Managers see an informational note that the existing code stays preserved. Saving a renamed ID executes `PUT /api/inventory/:oldId/rename`, cascading the new ID to all past `maintenance_logs` automatically.
-6. **Typo Detection on Lookup**:
-   - In `Scanner` manual lookup (and camera scan), the app checks existing station inventory first (preserving legacy codes). If an entered 6-character code is not found and contains excluded lookalikes or fails the check character, the UI flags it immediately as a likely typo rather than prompting creation of a bogus new item.
+6. **Exact-First Lookup, Auto-Correction & Typo Detection**:
+   - In `Scanner` manual lookup, QR/deep-link resolution (`handleScan`), and inventory ID search, the app checks for an **exact match** in existing station inventory first (preserving any legacy codes containing `O, Q, I, L, Z, S, G, B, U`).
+   - If no exact match exists, lookalike letters are automatically normalized (`O/Q → 0`, `I/L → 1`, `Z → 2`, `S → 5`, `G → 6`, `B → 8`, `U → V`) and re-matched against station inventory (with user notification). If still not found and the GF(27) check character fails, the UI flags it immediately as a likely typo rather than prompting creation of a bogus new item.
 
 ### 3.6 Equipment Status, Checklists & Inventory Operations
 
@@ -392,7 +394,7 @@ All endpoints are served from `server.ts`. Protected routes require `Authorizati
 - **Schema & Date Validation + Server-Side IDs**: All write endpoints and paginated query parameters validate inputs with Zod (`src/server/schemas.ts`), enforce strict ISO 8601 date/calendar validation and audit bounds (rejecting invalid or future inspection dates with HTTP `400` rather than substituting `now`), cap array lengths (500 IDs on bulk checks, 200 categories on CSV import, max 100 logs per page), and always generate `maintenance_logs.id` server-side via `crypto.randomUUID()`.
 - **Strict Tenant Scoping & Anti-Enumeration**: Every inventory, location, team, invitation, and log query (including set-based batched SQL updates) filters by `req.dbUser.stationId` on the server; cross-station equipment ID collisions return a generic conflict message without revealing another station's existence; `?invite=` and `?id=` URL parameters are stripped from the browser address bar immediately on load.
 - **Parameterized Queries & Email Safety**: 100% of SQL queries (including batched `VALUES` tuple updates) go through Drizzle ORM parameter bindings; invitation emails HTML-escape all dynamic fields and sanitize the `Host` header fallback when `APP_URL` is unset.
-- **Server-Side Code Integrity**: New and renamed 6-character equipment IDs are validated server-side against the 25-character safe alphabet and weighted Mod 25 check character, and verified unique before commit.
+- **Server-Side Code Integrity**: New and renamed 6-character equipment IDs are validated server-side against the 27-character safe alphabet and GF(27) finite-field check character, and verified unique before commit.
 
 ---
 
@@ -428,7 +430,7 @@ All endpoints are served from `server.ts`. Protected routes require `Authorizati
 - `src/lib/authCrypto.ts` — Async `scrypt` (`N=32768`) password hashing with legacy compatibility & rehash detection, HMAC session signing/verification, random token generators.
 - `src/lib/errors.ts` — Shared client error-to-toast message extraction (`getErrorMessage`) and abort detection (`isAbortError`).
 - `src/services/mailer.ts` — Nodemailer SMTP transport and `mailto:` fallback builder.
-- `src/utils.ts` — Shared 6-character equipment code engine (25-char safe alphabet, Place prefix suggestion, weighted Mod 25 check character, diagnostics, QR URL parser), status computation, Czech formatting, CSV export.
+- `src/utils.ts` — Shared 6-character equipment code engine (27-char safe alphabet, lookalike auto-correction, Place prefix suggestion, GF(27) finite-field check character, diagnostics, QR URL parser), status computation, Czech formatting, CSV export.
 - `src/data/performerRoles.ts` — Lightweight client-side performer role autocomplete list (keeping the 42 KB `src/data/jsdhoDefaults.ts` seed rules server-only).
 - `src/services/googleAuth.ts` — Firebase Google OAuth popup + in-memory password session token store.
 - `src/services/api.ts` — Typed frontend HTTP client with per-request timeouts (20s default, 45s long operations), `AbortSignal` support, and cursor-paginated history fetching (`getLogsPage`).

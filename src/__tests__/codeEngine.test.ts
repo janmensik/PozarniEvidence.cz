@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CODE_CHAR_AUTOCORRECT_MAP,
   EQUIPMENT_CODE_ALPHABET,
   EXCLUDED_CODE_CHARS,
+  autoCorrectCodeChars,
+  autoCorrectEquipmentId,
+  autoCorrectPlacePrefix,
   buildEquipmentCheckUrl,
   computeEquipmentCheckChar,
   diagnoseEquipmentId,
   extractEquipmentIdFromUrl,
   findExcludedCodeChars,
+  formatCodeReplacements,
   generateEquipmentId,
   isStructuredEquipmentId,
   isValidEquipmentId,
@@ -16,26 +21,33 @@ import {
   suggestPlacePrefix,
 } from '../utils.ts';
 
-describe('Structured 6-character equipment code engine', () => {
-  it('uses an ultra-strict 25-char safe alphabet allowing L while excluding 11 lookalikes (including 2, Z, U)', () => {
-    expect(EQUIPMENT_CODE_ALPHABET).toHaveLength(25);
-    expect(new Set(EQUIPMENT_CODE_ALPHABET.split('')).size).toBe(25);
-    expect(EQUIPMENT_CODE_ALPHABET).toContain('L');
-    expect(EQUIPMENT_CODE_ALPHABET).not.toContain('2');
-    expect(EQUIPMENT_CODE_ALPHABET).not.toContain('Z');
-    expect(EQUIPMENT_CODE_ALPHABET).not.toContain('U');
-    expect(EXCLUDED_CODE_CHARS).toHaveLength(11);
+describe('Structured 6-character equipment code engine (27-char GF(27))', () => {
+  it('uses a 27-char safe alphabet (0-9 + 17 letters) excluding 9 lookalike letters with canonical auto-correction', () => {
+    expect(EQUIPMENT_CODE_ALPHABET).toBe('0123456789ACDEFHJKMNPRTVWXY');
+    expect(EQUIPMENT_CODE_ALPHABET).toHaveLength(27);
+    expect(new Set(EQUIPMENT_CODE_ALPHABET.split('')).size).toBe(27);
+
+    // All 10 digits are allowed
+    for (const d of '0123456789') {
+      expect(EQUIPMENT_CODE_ALPHABET).toContain(d);
+    }
+
+    // All 9 lookalike letters are excluded and mapped to valid safe chars
+    expect(EXCLUDED_CODE_CHARS).toHaveLength(9);
     for (const ch of EXCLUDED_CODE_CHARS) {
       expect(EQUIPMENT_CODE_ALPHABET).not.toContain(ch);
+      const target = CODE_CHAR_AUTOCORRECT_MAP[ch];
+      expect(target).toBeDefined();
+      expect(EQUIPMENT_CODE_ALPHABET).toContain(target);
     }
   });
 
-  it('derives human-intuitive unique Place prefixes strictly from the safe alphabet', () => {
+  it('derives human-intuitive unique Place prefixes strictly from the 27-char safe alphabet', () => {
     expect(suggestPlacePrefix('CAS 30R')).toBe('CA');
     expect(suggestPlacePrefix('DA (Dopravní automobil)')).toBe('DA');
-    expect(suggestPlacePrefix('Člun')).toBe('CL');
-    expect(suggestPlacePrefix('Stanice · Garáž')).toBe('GA');
-    expect(suggestPlacePrefix('Stanice · Sklad')).toBe('KL');
+    expect(suggestPlacePrefix('Člun')).toBe('CN');
+    expect(suggestPlacePrefix('Stanice · Garáž')).toBe('AR');
+    expect(suggestPlacePrefix('Stanice · Sklad')).toBe('KA');
     expect(suggestPlacePrefix('Technický přívěs')).toBe('TP');
 
     // Avoids collisions with already-used prefixes
@@ -44,38 +56,53 @@ describe('Structured 6-character equipment code engine', () => {
     expect(isValidPlacePrefix(second)).toBe(true);
   });
 
-  it('sanitizes prefixes and reports excluded ambiguous characters (allowing L, forbidding 2, Z, U)', () => {
-    expect(sanitizePlacePrefix('s0b1u2z')).toBe('');
-    expect(sanitizePlacePrefix('člun')).toBe('CL');
-    expect(findExcludedCodeChars('S081ILU5OB2Z')).toEqual([
+  it('auto-corrects all 9 lookalike letters (O/Q->0, I/L->1, Z->2, S->5, G->6, B->8, U->V)', () => {
+    const allLookalikes = autoCorrectCodeChars('oqilzsgbu');
+    expect(allLookalikes.value).toBe('00112568V');
+    expect(formatCodeReplacements(allLookalikes.replacements)).toBe(
+      'O → 0, Q → 0, I → 1, L → 1, Z → 2, S → 5, G → 6, B → 8, U → V'
+    );
+
+    const idFix = autoCorrectEquipmentId('cag7o1');
+    expect(idFix.original).toBe('CAG7O1');
+    expect(idFix.id).toBe('CA6701');
+    expect(idFix.wasCorrected).toBe(true);
+    expect(idFix.replacements).toEqual([
+      { from: 'G', to: '6' },
+      { from: 'O', to: '0' },
+    ]);
+
+    const prefixFix = autoCorrectPlacePrefix('ga');
+    expect(prefixFix.prefix).toBe('6A');
+    expect(prefixFix.replacements).toEqual([{ from: 'G', to: '6' }]);
+    expect(sanitizePlacePrefix('člun')).toBe('C1');
+    expect(findExcludedCodeChars('S081ILU5OB2ZGQ')).toEqual([
       'S',
-      '0',
-      '8',
-      '1',
       'I',
+      'L',
       'U',
-      '5',
       'O',
       'B',
-      '2',
       'Z',
+      'G',
+      'Q',
     ]);
   });
 
   it('generates valid structured codes matching Place prefix and avoiding collisions', () => {
     const generated: string[] = [];
     for (let i = 0; i < 60; i++) {
-      const code = generateEquipmentId(generated, 'CL');
+      const code = generateEquipmentId(generated, 'CN');
       expect(code).toHaveLength(6);
-      expect(code.startsWith('CL')).toBe(true);
+      expect(code.startsWith('CN')).toBe(true);
       expect(isStructuredEquipmentId(code)).toBe(true);
       expect(generated).not.toContain(code);
       generated.push(code);
     }
   });
 
-  it('detects 100% of single-character typos via weighted Mod 25 check char', () => {
-    const valid = generateEquipmentId([], 'CL');
+  it('detects 100% of single-character typos via GF(27) finite-field check char', () => {
+    const valid = generateEquipmentId([], 'CN');
     for (let pos = 0; pos < 6; pos++) {
       for (const alt of EQUIPMENT_CODE_ALPHABET) {
         if (alt === valid[pos]) continue;
@@ -87,18 +114,20 @@ describe('Structured 6-character equipment code engine', () => {
     }
   });
 
-  it('detects 100% of adjacent character transpositions across all positions', () => {
-    const samples = ['CL7M4', 'CA7M4', 'KL9L3', 'DA4X9', 'TP3L7'];
+  it('detects 100% of two-character transpositions at any distance (GF(27) finite field)', () => {
+    const samples = ['CN7M4', 'CA018', 'KA923', 'DA4X9', 'TP357', '01285'];
     for (const base5 of samples) {
       const valid = `${base5}${computeEquipmentCheckChar(base5)}`;
       expect(isStructuredEquipmentId(valid)).toBe(true);
 
-      for (let pos = 0; pos < 5; pos++) {
-        if (valid[pos] === valid[pos + 1]) continue;
-        const chars = valid.split('');
-        [chars[pos], chars[pos + 1]] = [chars[pos + 1], chars[pos]];
-        const swapped = chars.join('');
-        expect(isStructuredEquipmentId(swapped)).toBe(false);
+      for (let i = 0; i < 6; i++) {
+        for (let j = i + 1; j < 6; j++) {
+          if (valid[i] === valid[j]) continue;
+          const chars = valid.split('');
+          [chars[i], chars[j]] = [chars[j], chars[i]];
+          const swapped = chars.join('');
+          expect(isStructuredEquipmentId(swapped)).toBe(false);
+        }
       }
     }
   });
@@ -107,7 +136,7 @@ describe('Structured 6-character equipment code engine', () => {
     const diag = diagnoseEquipmentId('IDP001');
     expect(diag.validLegacyFormat).toBe(true);
     expect(diag.validStructured).toBe(false);
-    expect(diag.excludedChars).toEqual(['I', '0', '1']);
+    expect(diag.excludedChars).toEqual(['I']);
     expect(isValidEquipmentId('IDP001')).toBe(true);
   });
 

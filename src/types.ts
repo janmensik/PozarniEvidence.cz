@@ -75,7 +75,7 @@ export interface InvitePreview {
 export interface StationLocation {
   id: string;
   name: string;
-  /** 2-character Place prefix from the ultra-strict 25-character safe alphabet */
+  /** 2-character Place prefix from the 27-character safe alphabet */
   codePrefix?: string;
   sortOrder?: number;
 }

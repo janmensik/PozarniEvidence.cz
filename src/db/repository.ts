@@ -65,9 +65,9 @@ function getBootstrapAdminEmail(): string | null {
 export const DEFAULT_STATION_LOCATIONS: StationLocation[] = [
   { id: 'loc-cas-30r', name: 'CAS 30R', codePrefix: 'CA', sortOrder: 0 },
   { id: 'loc-da', name: 'DA (Dopravní automobil)', codePrefix: 'DA', sortOrder: 1 },
-  { id: 'loc-boat', name: 'Člun', codePrefix: 'CL', sortOrder: 2 },
-  { id: 'loc-garage', name: 'Stanice · Garáž', codePrefix: 'GA', sortOrder: 3 },
-  { id: 'loc-storage', name: 'Stanice · Sklad', codePrefix: 'KL', sortOrder: 4 },
+  { id: 'loc-boat', name: 'Člun', codePrefix: 'CN', sortOrder: 2 },
+  { id: 'loc-garage', name: 'Stanice · Garáž', codePrefix: 'AR', sortOrder: 3 },
+  { id: 'loc-storage', name: 'Stanice · Sklad', codePrefix: 'KA', sortOrder: 4 },
   { id: 'loc-trailer', name: 'Technický přívěs', codePrefix: 'TP', sortOrder: 5 },
 ];
 
@@ -208,7 +208,7 @@ function sanitizeIncomingLocations(input: unknown): StationLocation[] {
     if (rawPrefix) {
       if (!isValidPlacePrefix(rawPrefix)) {
         throw new DomainError(
-          `Prefix „${rawPrefix}“ pro umístění „${trimmedName}“ musí mít přesně 2 povolené znaky (bez 0, O, 1, I, 2, Z, 5, S, 8, B, U).`,
+          `Prefix „${rawPrefix}“ pro umístění „${trimmedName}“ musí mít přesně 2 povolené znaky (0–9 a 17 písmen bez O, Q, I, L, Z, S, G, B, U).`,
           400
         );
       }
@@ -2339,7 +2339,7 @@ export async function upsertStationEquipment(
       if (!diag.validStructured) {
         if (diag.excludedChars.length > 0) {
           throw new DomainError(
-            `Nový kód obsahuje zakázané matoucí znaky (${diag.excludedChars.join(', ')}). Nepoužívejte 0, O, 1, I, 2, Z, 5, S, 8, B, U.`,
+            `Nový kód obsahuje zakázaná zaměnitelná písmena (${diag.excludedChars.join(', ')}). Používejte O/Q→0, I/L→1, Z→2, S→5, G→6, B→8, U→V.`,
             400
           );
         }
@@ -2459,7 +2459,7 @@ export async function renameStationEquipment(
         if (!diag.validStructured) {
           if (diag.excludedChars.length > 0) {
             throw new DomainError(
-              `Nový kód obsahuje zakázané matoucí znaky (${diag.excludedChars.join(', ')}). Nepoužívejte 0, O, 1, I, 2, Z, 5, S, 8, B, U.`,
+              `Nový kód obsahuje zakázaná zaměnitelná písmena (${diag.excludedChars.join(', ')}). Používejte O/Q→0, I/L→1, Z→2, S→5, G→6, B→8, U→V.`,
               400
             );
           }

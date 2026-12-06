@@ -2,9 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { AlertCircle, Building2, MapPin, Plus, Trash2, User as UserIcon, X } from 'lucide-react';
 import { StationLocation, StationSettings, User } from '../types';
 import {
-  findExcludedCodeChars,
+  autoCorrectPlacePrefix,
+  formatCodeReplacements,
   isValidPlacePrefix,
-  sanitizePlacePrefix,
   suggestPlacePrefix,
 } from '../utils';
 
@@ -112,15 +112,14 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleUpdateLocationPrefix = (id: string, rawValue: string) => {
-    const excluded = findExcludedCodeChars(rawValue);
-    if (excluded.length > 0) {
+    const { prefix: sanitized, replacements } = autoCorrectPlacePrefix(rawValue);
+    if (replacements.length > 0) {
       setPrefixHint(
-        `Znak ${excluded.join(', ')} není povolen (kvůli záměně vynecháváme 0, O, 1, I, 2, Z, 5, S, 8, B, U).`
+        `Podobný znak automaticky opraven: ${formatCodeReplacements(replacements)} (převádíme O/Q→0, I/L→1, Z→2, S→5, G→6, B→8, U→V).`
       );
     } else {
       setPrefixHint(null);
     }
-    const sanitized = sanitizePlacePrefix(rawValue);
     setLocations((prev) =>
       prev.map((loc) => (loc.id === id ? { ...loc, codePrefix: sanitized } : loc))
     );
@@ -171,7 +170,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
       const prefix = (loc.codePrefix || '').trim().toUpperCase();
       if (!isValidPlacePrefix(prefix)) {
         setError(
-          `Umístění „${trimmed}“ musí mít 2znakový prefix z povolených znaků (bez 0, O, 1, I, 2, Z, 5, S, 8, B, U).`
+          `Umístění „${trimmed}“ musí mít 2znakový prefix z povolených znaků (0–9 a 17 písmen bez O, Q, I, L, Z, S, G, B, U).`
         );
         return;
       }
@@ -421,7 +420,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                Každé umístění má vlastní 2znakový prefix pro generování 6znakových kódů vybavení (bez matoucích znaků 0, O, 1, I, 2, Z, 5, S, 8, B, U). Stávající kódy položek zůstávají beze změny.
+                Každé umístění má vlastní 2znakový prefix pro generování 6znakových kódů vybavení (0–9 a 17 písmen; podobné znaky O/Q→0, I/L→1, Z→2, S→5, G→6, B→8, U→V se opraví automaticky). Stávající kódy položek zůstávají beze změny.
               </p>
 
               {prefixHint && (

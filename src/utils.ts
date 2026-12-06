@@ -60,29 +60,117 @@ export const STATUS_PRIORITY: Record<EquipmentStatus, number> = {
 };
 
 /**
- * Ultra-strict 25-character safe alphabet for newly generated 6-character equipment codes
- * and 2-character Place prefixes.
- * Excludes 11 visually ambiguous / undesirable characters: 0, O, 1, I, 2, Z, 5, S, 8, B, U.
+ * 27-character safe alphabet (3^3, prime power for GF(27) check character) for newly
+ * generated 6-character equipment codes and 2-character Place prefixes.
+ * Includes all 10 digits (0-9) and 17 unambiguous uppercase letters.
+ * Excludes 9 visually ambiguous letters (O, Q, I, L, Z, S, G, B, U) which are
+ * automatically mapped to their canonical counterparts on manual entry/lookup.
  */
-export const EQUIPMENT_CODE_ALPHABET = '34679ACDEFGHJKLMNPQRTVWXY';
-export const EXCLUDED_CODE_CHARS = ['0', 'O', '1', 'I', '2', 'Z', '5', 'S', '8', 'B', 'U'] as const;
+export const EQUIPMENT_CODE_ALPHABET = '0123456789ACDEFHJKMNPRTVWXY';
+
+export const CODE_CHAR_AUTOCORRECT_MAP: Readonly<Record<string, string>> = {
+  O: '0',
+  Q: '0',
+  I: '1',
+  L: '1',
+  Z: '2',
+  S: '5',
+  G: '6',
+  B: '8',
+  U: 'V',
+};
+
+export const EXCLUDED_CODE_CHARS = [
+  'O',
+  'Q',
+  'I',
+  'L',
+  'Z',
+  'S',
+  'G',
+  'B',
+  'U',
+] as const;
+
+export interface CodeCharReplacement {
+  from: string;
+  to: string;
+}
 
 const SAFE_CHAR_SET = new Set(EQUIPMENT_CODE_ALPHABET.split(''));
-const SAFE_DIGITS = ['3', '4', '6', '7', '9'];
+const SAFE_DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
 export function isSafeCodeChar(ch: string): boolean {
   return ch.length === 1 && SAFE_CHAR_SET.has(ch.toUpperCase());
 }
 
-export function sanitizePlacePrefix(raw: string): string {
-  return raw
+/**
+ * Replaces the 9 excluded lookalike letters (O/Q→0, I/L→1, Z→2, S→5, G→6, B→8, U→V)
+ * with their canonical 27-character alphabet counterparts.
+ */
+export function autoCorrectCodeChars(raw: string): {
+  value: string;
+  replacements: CodeCharReplacement[];
+} {
+  const ascii = raw
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .toUpperCase()
-    .split('')
-    .filter((ch) => SAFE_CHAR_SET.has(ch))
-    .join('')
-    .slice(0, 2);
+    .toUpperCase();
+  const seen = new Set<string>();
+  const replacements: CodeCharReplacement[] = [];
+  let value = '';
+
+  for (const ch of ascii) {
+    const mapped = CODE_CHAR_AUTOCORRECT_MAP[ch];
+    if (mapped) {
+      value += mapped;
+      if (!seen.has(ch)) {
+        seen.add(ch);
+        replacements.push({ from: ch, to: mapped });
+      }
+    } else {
+      value += ch;
+    }
+  }
+
+  return { value, replacements };
+}
+
+export function formatCodeReplacements(replacements: CodeCharReplacement[]): string {
+  return replacements.map((r) => `${r.from} → ${r.to}`).join(', ');
+}
+
+export function autoCorrectPlacePrefix(raw: string): {
+  prefix: string;
+  replacements: CodeCharReplacement[];
+} {
+  const ascii = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase();
+  const seen = new Set<string>();
+  const replacements: CodeCharReplacement[] = [];
+  let prefix = '';
+
+  for (const ch of ascii) {
+    if (prefix.length >= 2) break;
+    const mapped = CODE_CHAR_AUTOCORRECT_MAP[ch];
+    if (mapped) {
+      prefix += mapped;
+      if (!seen.has(ch)) {
+        seen.add(ch);
+        replacements.push({ from: ch, to: mapped });
+      }
+    } else if (SAFE_CHAR_SET.has(ch)) {
+      prefix += ch;
+    }
+  }
+
+  return { prefix, replacements };
+}
+
+export function sanitizePlacePrefix(raw: string): string {
+  return autoCorrectPlacePrefix(raw).prefix;
 }
 
 export function findExcludedCodeChars(raw: string): string[] {
@@ -105,7 +193,7 @@ export function isValidPlacePrefix(prefix: string | null | undefined): boolean {
 
 /**
  * Derives a human-intuitive, unique 2-character Place prefix strictly from the
- * 25-character safe alphabet (stripping diacritics and skipping excluded lookalikes).
+ * 27-character safe alphabet (stripping diacritics and skipping excluded lookalike letters).
  */
 export function suggestPlacePrefix(name: string, usedPrefixes: Iterable<string> = []): string {
   const used = new Set(Array.from(usedPrefixes, (p) => p.trim().toUpperCase()).filter(Boolean));
@@ -135,7 +223,7 @@ export function suggestPlacePrefix(name: string, usedPrefixes: Iterable<string> 
     }
   }
 
-  // Short vehicle/unit acronyms or short words (e.g., CAS, DA, Člun -> CL)
+  // Short vehicle/unit acronyms or short words (e.g., CAS -> CA, DA -> DA, Člun -> CN)
   if (tokens.length >= 1) {
     const firstSafe = safeOf(tokens[0]);
     if (tokens[0].length <= 4 && firstSafe.length >= 2) {
@@ -161,7 +249,7 @@ export function suggestPlacePrefix(name: string, usedPrefixes: Iterable<string> 
     }
   }
 
-  // First safe char + safe digit (e.g., C3, C4...)
+  // First safe char + safe digit (e.g., C1, C2...)
   if (allSafe.length >= 1) {
     for (const d of SAFE_DIGITS) {
       pushCandidate(`${allSafe[0]}${d}`);
@@ -184,33 +272,61 @@ export function suggestPlacePrefix(name: string, usedPrefixes: Iterable<string> 
   return 'AA';
 }
 
+// Finite field GF(27) = GF(3)[x] / (x^3 + 2x + 1), where x is primitive (order 26) and x^3 = x + 2.
+function gf27Add(a: number, b: number): number {
+  const a0 = a % 3;
+  const a1 = Math.floor(a / 3) % 3;
+  const a2 = Math.floor(a / 9);
+  const b0 = b % 3;
+  const b1 = Math.floor(b / 3) % 3;
+  const b2 = Math.floor(b / 9);
+  return ((a2 + b2) % 3) * 9 + ((a1 + b1) % 3) * 3 + ((a0 + b0) % 3);
+}
+
+function gf27Neg(a: number): number {
+  const a0 = a % 3;
+  const a1 = Math.floor(a / 3) % 3;
+  const a2 = Math.floor(a / 9);
+  return ((3 - a2) % 3) * 9 + ((3 - a1) % 3) * 3 + ((3 - a0) % 3);
+}
+
+function gf27MulX(a: number): number {
+  const a0 = a % 3;
+  const a1 = Math.floor(a / 3) % 3;
+  const a2 = Math.floor(a / 9);
+  const n2 = a1;
+  const n1 = (a0 + a2) % 3;
+  const n0 = (2 * a2) % 3;
+  return n2 * 9 + n1 * 3 + n0;
+}
+
 /**
- * Weighted polynomial Mod 25 (radix 2) check character over the 25-character safe alphabet.
+ * Finite-field GF(27) check character over the 27-character safe alphabet (27 = 3^3).
  * Computes 1 check symbol from a 5-character payload (P1 P2 R1 R2 R3) such that
- * sum(2^(5-i) * v_i) ≡ 0 (mod 25). Because gcd(2, 25) = 1, gcd(2 - 1, 25) = 1,
- * gcd(2^2 - 1, 25) = 1, and gcd(2^3 - 1, 25) = 1, this mathematically guarantees
- * 100% detection of ALL single-character typos, adjacent swaps, jump-2, and jump-3 swaps.
+ * sum(v_i * x^(5-i)) = 0 in GF(27) = GF(3)[x]/(x^3 + 2x + 1).
+ * Because GF(27) is a finite field (no zero divisors) and x is a primitive element
+ * (so x^0..x^5 are distinct and nonzero), this mathematically guarantees 100% detection
+ * of ALL single-character substitutions and ALL two-character transpositions at any distance.
  */
 export function computeEquipmentCheckChar(fiveCharBase: string): string {
   const upper = fiveCharBase.toUpperCase();
   if (upper.length !== 5) return '';
-  const M = EQUIPMENT_CODE_ALPHABET.length; // 25
   let acc = 0;
   for (let i = 0; i < 5; i++) {
     const val = EQUIPMENT_CODE_ALPHABET.indexOf(upper[i]);
     if (val < 0) return '';
-    acc = (acc * 2 + val) % M;
+    acc = gf27Add(gf27MulX(acc), val);
   }
-  const checkVal = (M - ((acc * 2) % M)) % M;
+  const checkVal = gf27Neg(gf27MulX(acc));
   return EQUIPMENT_CODE_ALPHABET[checkVal];
 }
 
 export interface EquipmentIdDiagnostics {
   /** Legacy-compatible 6-char alphanumeric check (accepts older existing codes) */
   validLegacyFormat: boolean;
-  /** True only when strictly using the 25-char safe alphabet AND matching the check character */
+  /** True only when strictly using the 27-char safe alphabet AND matching the GF(27) check character */
   validStructured: boolean;
-  /** Any characters from the 11 excluded characters found in the input */
+  /** Any characters from the 9 excluded lookalike letters found in the input */
   excludedChars: string[];
   /** True when all 6 chars are in the safe alphabet, but the 6th check character does not match */
   checkCharMismatch: boolean;
@@ -274,9 +390,9 @@ function isTrivialRun(body3: string): boolean {
 
 /**
  * Generates a structured 6-character code: [P1][P2][R1][R2][R3][K]
- * - P1, P2: 2-character Place prefix from the 25-char safe alphabet (or semi-random safe pair if omitted)
+ * - P1, P2: 2-character Place prefix from the 27-char safe alphabet (or semi-random safe pair if omitted)
  * - R1, R2, R3: 3 semi-random safe characters avoiding sequential runs / triplets
- * - K: Weighted Mod 25 (radix 2) check character for 100% single-char & adjacent/jump-swap detection
+ * - K: GF(27) finite-field check character for 100% single-char & any-distance transposition detection
  */
 export function generateEquipmentId(
   existingIds: string[] = [],
@@ -328,7 +444,32 @@ export function isValidEquipmentId(id: string): boolean {
 }
 
 export function sanitizeEquipmentId(raw: string): string {
-  return raw.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 6);
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^0-9A-Z]/g, '')
+    .slice(0, 6);
+}
+
+/**
+ * Sanitizes a 6-character equipment ID and automatically replaces excluded lookalike
+ * letters (O/Q→0, I/L→1, Z→2, S→5, G→6, B→8, U→V) with canonical 27-char symbols.
+ */
+export function autoCorrectEquipmentId(raw: string): {
+  id: string;
+  original: string;
+  wasCorrected: boolean;
+  replacements: CodeCharReplacement[];
+} {
+  const original = sanitizeEquipmentId(raw);
+  const { value, replacements } = autoCorrectCodeChars(original);
+  return {
+    id: value,
+    original,
+    wasCorrected: value !== original,
+    replacements,
+  };
 }
 
 /**

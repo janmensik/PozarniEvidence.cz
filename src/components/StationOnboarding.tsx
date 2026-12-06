@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { AlertCircle, Building2, Flame, LogOut, MapPin, Plus, Trash2 } from 'lucide-react';
 import { StationLocation, StationSettings, User } from '../types';
 import {
-  findExcludedCodeChars,
+  autoCorrectPlacePrefix,
+  formatCodeReplacements,
   isValidPlacePrefix,
-  sanitizePlacePrefix,
   suggestPlacePrefix,
 } from '../utils';
 
@@ -82,15 +82,14 @@ const StationOnboarding: React.FC<StationOnboardingProps> = ({
   };
 
   const handleUpdatePrefix = (id: string, rawValue: string) => {
-    const excluded = findExcludedCodeChars(rawValue);
-    if (excluded.length > 0) {
+    const { prefix: sanitized, replacements } = autoCorrectPlacePrefix(rawValue);
+    if (replacements.length > 0) {
       setPrefixHint(
-        `Znak ${excluded.join(', ')} není povolen (kvůli záměně vynecháváme 0, O, 1, I, 2, Z, 5, S, 8, B, U).`
+        `Podobný znak automaticky opraven: ${formatCodeReplacements(replacements)} (převádíme O/Q→0, I/L→1, Z→2, S→5, G→6, B→8, U→V).`
       );
     } else {
       setPrefixHint(null);
     }
-    const sanitized = sanitizePlacePrefix(rawValue);
     setLocations((prev) =>
       prev.map((item) => (item.id === id ? { ...item, codePrefix: sanitized } : item))
     );
@@ -143,7 +142,7 @@ const StationOnboarding: React.FC<StationOnboardingProps> = ({
       const prefix = (loc.codePrefix || '').trim().toUpperCase();
       if (!isValidPlacePrefix(prefix)) {
         setError(
-          `Umístění „${n}“ musí mít 2znakový prefix z povolených znaků (bez 0, O, 1, I, 2, Z, 5, S, 8, B, U).`
+          `Umístění „${n}“ musí mít 2znakový prefix z povolených znaků (0–9 a 17 písmen bez O, Q, I, L, Z, S, G, B, U).`
         );
         return;
       }
@@ -327,7 +326,7 @@ const StationOnboarding: React.FC<StationOnboardingProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                Přidejte vozidla a prostory stanice. Každé umístění má unikátní 2znakový prefix, kterým začínají 6znakové kódy vybavení (bez matoucích znaků 0, O, 1, I, 2, Z, 5, S, 8, B, U).
+                Přidejte vozidla a prostory stanice. Každé umístění má unikátní 2znakový prefix, kterým začínají 6znakové kódy vybavení (0–9 a 17 písmen; podobné znaky O/Q→0, I/L→1, Z→2, S→5, G→6, B→8, U→V se opraví automaticky).
               </p>
 
               {prefixHint && (

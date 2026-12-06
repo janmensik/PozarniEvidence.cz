@@ -16,9 +16,9 @@
   - **Specialist (`Technik`)**: Adds/edits/copies/deletes station equipment, customizes per-item periodic checks, and records individual or bulk inspections.
   - **User (`Uživatel`)**: Views station inventory and check schedules and records individual inspections.
 - **Structured 6-Character Equipment Codes & QR Labels**:
-  - Uses an ultra-strict 25-character alphabet allowing `L` and omitting lookalikes/undesirable characters (`0, O, 1, I, 2, Z, 5, S, 8, B, U`).
-  - Starts with a customizable 2-character Place prefix (e.g., `CA` for CAS 30R, `DA` for Dopravní automobil, `CL` for Člun) followed by 3 semi-random characters and a **weighted Mod 25** check character for 100% single-character and adjacent/jump-swap typo detection.
-  - Built-in camera QR scanner, manual lookup with typo diagnostics, canonical deep-link QR labels (`/item/XXXXXX` opening directly into the item's inspection view), printable QR label sheets, and CSV export.
+  - Uses a 27-character safe alphabet (`0–9` and 17 unambiguous uppercase letters) omitting 9 visually ambiguous letters (`O, Q, I, L, Z, S, G, B, U`) with automatic lookalike correction (`O/Q→0`, `I/L→1`, `Z→2`, `S→5`, `G→6`, `B→8`, `U→V`) on manual entry and lookup (exact legacy IDs always match first).
+  - Starts with a customizable 2-character Place prefix (e.g., `CA` for CAS 30R, `DA` for Dopravní automobil, `CN` for Člun) followed by 3 semi-random characters and a **GF(27) finite-field** check character for 100% single-character and any-distance two-character transposition detection.
+  - Built-in camera QR scanner, manual lookup with auto-correction & typo diagnostics, canonical deep-link QR labels (`/item/XXXXXX` opening directly into the item's inspection view), printable QR label sheets, and CSV export.
 - **PostgreSQL-Only Persistence & Paginated Audit History**: Powered by PostgreSQL (Cloud SQL) and Drizzle ORM with zero Firestore dependency (Firebase is used strictly for optional Google OAuth sign-in), cursor-paginated inspection history with server-side status/date filters, and set-based batched SQL bulk checks.
 
 ---

@@ -26,7 +26,9 @@ import {
   StationLocation,
 } from '../types';
 import {
+  autoCorrectEquipmentId,
   diagnoseEquipmentId,
+  formatCodeReplacements,
   formatIntervalDays,
   formatTaskPrimaryInterval,
   generateEquipmentId,
@@ -168,6 +170,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
       : null
   );
   const [error, setError] = useState<string | null>(null);
+  const [codeAutoCorrectHint, setCodeAutoCorrectHint] = useState<string | null>(null);
   const [isCodeUnlocked, setIsCodeUnlocked] = useState(false);
   const [showUnlockCodeConfirm, setShowUnlockCodeConfirm] = useState(false);
   const [pendingAutoGeneratePrefix, setPendingAutoGeneratePrefix] = useState<string | null>(null);
@@ -288,6 +291,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
     if (isCodeLocked) return;
     setId(generateEquipmentId(existingIds, selectedLocationObj?.codePrefix));
     setIdWasEditedManually(false);
+    setCodeAutoCorrectHint(null);
     setError(null);
   };
 
@@ -295,6 +299,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
     setShowUnlockCodeConfirm(false);
     if (!canChangeCode) return;
     setIsCodeUnlocked(true);
+    setCodeAutoCorrectHint(null);
     setError(null);
     if (pendingAutoGeneratePrefix) {
       const nextCode = generateEquipmentId(existingIds, pendingAutoGeneratePrefix);
@@ -310,6 +315,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
     setIdWasEditedManually(true);
     setIsCodeUnlocked(false);
     setPendingAutoGeneratePrefix(null);
+    setCodeAutoCorrectHint(null);
     setError(null);
   };
 
@@ -371,7 +377,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
       }
       if (diag.excludedChars.length > 0) {
         setError(
-          `Nový kód nesmí obsahovat matoucí znaky (${diag.excludedChars.join(', ')}). Nepoužívejte 0, O, 1, I, 2, Z, 5, S, 8, B, U.`
+          `Nový kód nesmí obsahovat zaměnitelná písmena (${diag.excludedChars.join(', ')}). Nahrazují se automaticky: O/Q→0, I/L→1, Z→2, S→5, G→6, B→8, U→V.`
         );
         return;
       }
@@ -903,8 +909,14 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
                     type="text"
                     value={id}
                     onChange={(e) => {
-                      setId(sanitizeEquipmentId(e.target.value));
+                      const corrected = autoCorrectEquipmentId(e.target.value);
+                      setId(corrected.id);
                       setIdWasEditedManually(true);
+                      setCodeAutoCorrectHint(
+                        corrected.wasCorrected
+                          ? `Automaticky upraveno: ${formatCodeReplacements(corrected.replacements)}`
+                          : null
+                      );
                       setError(null);
                     }}
                     maxLength={6}
@@ -957,7 +969,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
                   </p>
                 ) : idDiagnostics.excludedChars.length > 0 ? (
                   <p className="text-red-600">
-                    Zakázané matoucí znaky: {idDiagnostics.excludedChars.join(', ')} (nepoužíváme 0, O, 1, I, 2, Z, 5, S, 8, B, U).
+                    Zakázaná zaměnitelná písmena: {idDiagnostics.excludedChars.join(', ')} (nahrazují se: O/Q→0, I/L→1, Z→2, S→5, G→6, B→8, U→V).
                   </p>
                 ) : idDiagnostics.checkCharMismatch && idDiagnostics.expectedCheckChar ? (
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-amber-700">
@@ -986,8 +998,11 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
                   </p>
                 ) : (
                   <p className="text-slate-400">
-                    Formát: 2 znaky místa + 3 náhodné + 1 kontrolní (bez 0, O, 1, I, 2, Z, 5, S, 8, B, U).
+                    Formát: 2 znaky místa + 3 náhodné + 1 kontrolní (0–9 a 17 písmen; O/Q→0, I/L→1, Z→2, S→5, G→6, B→8, U→V se opraví automaticky).
                   </p>
+                )}
+                {!isCodeLocked && codeAutoCorrectHint && (
+                  <p className="mt-1 text-amber-700">{codeAutoCorrectHint}</p>
                 )}
               </div>
             </div>
