@@ -42,7 +42,7 @@ import AppShell, { type AppView } from './components/AppShell';
 import DashboardView, { type InventoryStats } from './components/DashboardView';
 import InventoryView from './components/InventoryView';
 import EquipmentForm from './components/EquipmentForm';
-import CheckForm from './components/CheckForm';
+import EquipmentDetailView, { type EquipmentDetailTab } from './components/EquipmentDetailView';
 import LoginForm from './components/LoginForm';
 import ConfirmDialog from './components/ConfirmDialog';
 import ToastContainer from './components/ToastContainer';
@@ -59,9 +59,6 @@ const ChangePasswordModal = lazyWithRetry(() => import('./components/ChangePassw
 const BulkCheckModal = lazyWithRetry(() => import('./components/BulkCheckModal'));
 const StationTeamView = lazyWithRetry(() => import('./components/StationTeamView'));
 const AdminUsersView = lazyWithRetry(() => import('./components/AdminUsersView'));
-const QRCodeModal = lazyWithRetry(() =>
-  import('./components/QRCodeModal').then((m) => ({ default: m.QRCodeModal }))
-);
 const QRLabelsSheet = lazyWithRetry(() =>
   import('./components/QRCodeModal').then((m) => ({ default: m.QRLabelsSheet }))
 );
@@ -76,14 +73,17 @@ export default function App() {
   const [dataError, setDataError] = useState<string | null>(null);
 
   const [view, setView] = useState<AppView>('dashboard');
-  const [returnView, setReturnView] = useState<'dashboard' | 'inventory'>('inventory');
+  const [returnView, setReturnView] = useState<
+    'dashboard' | 'inventory' | 'all-history' | 'qr-labels'
+  >('inventory');
   const [categories, setCategories] = useState<EquipmentCategory[]>([]);
   const [models, setModels] = useState<GlobalEquipmentModel[]>([]);
   const [inventory, setInventory] = useState<Equipment[]>([]);
   const [recentLogs, setRecentLogs] = useState<MaintenanceLog[]>([]);
   const [selectedItem, setSelectedItem] = useState<Equipment | null>(null);
+  const [itemTab, setItemTab] = useState<EquipmentDetailTab>('overview');
+  const [itemHistoryNonce, setItemHistoryNonce] = useState(0);
   const [duplicateSource, setDuplicateSource] = useState<Equipment | null>(null);
-  const [qrModalItem, setQrModalItem] = useState<Equipment | null>(null);
   const [prefillAddId, setPrefillAddId] = useState<string | undefined>(undefined);
   const [catalogEditModelId, setCatalogEditModelId] = useState<string | null>(null);
 
@@ -399,7 +399,7 @@ export default function App() {
     setPendingInvitationsForUser([]);
     setDataLoaded(false);
     setSelectedItem(null);
-    setQrModalItem(null);
+    setItemTab('overview');
     setShowSettingsModal(false);
     setShowChangePasswordModal(false);
     setSelectedInventoryIds([]);
@@ -460,6 +460,9 @@ export default function App() {
       try {
         const refreshedInventory = await apiService.getInventory();
         setInventory(refreshedInventory);
+        setSelectedItem((current) =>
+          current ? (refreshedInventory.find((i) => i.id === current.id) ?? current) : null
+        );
       } catch {
         // Non-fatal: settings are saved; keep current view responsive
       }
@@ -672,24 +675,22 @@ export default function App() {
     }
   };
 
-  const openCheckView = (item: Equipment, from: 'dashboard' | 'inventory' = 'inventory') => {
-    setSelectedItem(item);
-    setReturnView(from);
-    setView('check');
-  };
-
-  const openEditView = (item: Equipment) => {
-    if (!canEditEquipment) return;
-    setSelectedItem(item);
-    setReturnView('inventory');
-    setView('edit');
-  };
-
-  const openHistoryView = (item: Equipment) => {
-    setSelectedItem(item);
-    setReturnView('inventory');
-    setView('history');
-  };
+  const openItemView = useCallback(
+    (
+      item: Equipment,
+      tab: EquipmentDetailTab = 'overview',
+      from?: 'dashboard' | 'inventory' | 'all-history' | 'qr-labels'
+    ) => {
+      const effectiveTab: EquipmentDetailTab =
+        tab === 'edit' && !canEditEquipment ? 'overview' : tab;
+      setSelectedItem(item);
+      setItemTab(effectiveTab);
+      if (from) setReturnView(from);
+      setView('item');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [canEditEquipment]
+  );
 
   const openAddView = (initialId?: string) => {
     if (!canEditEquipment) return;
@@ -855,8 +856,10 @@ export default function App() {
         );
       }
 
-      setSelectedItem(null);
-      setView('inventory');
+      setSelectedItem(saved);
+      setItemTab('overview');
+      setView('item');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
 
       if (createdModel && isAdmin) {
         setNewlyCreatedModelPrompt(createdModel);
@@ -886,8 +889,11 @@ export default function App() {
         prev.map((item) => (item.id === updatedItem.id ? updatedItem : item))
       );
       setRecentLogs((prev) => [createdLog, ...prev].slice(0, MAX_RECENT_LOGS));
-      setSelectedItem(null);
-      setView(returnView);
+      setSelectedItem(updatedItem);
+      setItemHistoryNonce((n) => n + 1);
+      setItemTab('overview');
+      setView('item');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       pushToast(
         'success',
         `Kontrola pro „${updatedItem.name}“ uložena (${getStatusLabel(logData.statusAfter)}).`
@@ -908,6 +914,7 @@ export default function App() {
       setRecentLogs((prev) => prev.filter((log) => log.equipmentId !== itemToDelete.id));
       setSelectedInventoryIds((prev) => prev.filter((id) => id !== itemToDelete.id));
       setSelectedItem(null);
+      setItemTab('overview');
       setView('inventory');
       pushToast('info', `Položka „${itemToDelete.name}“ byla odstraněna z inventáře.`);
     } catch (err) {
@@ -990,9 +997,7 @@ export default function App() {
       const normalized = scannedId.trim().toUpperCase();
       const foundExact = inventory.find((i) => i.id.toUpperCase() === normalized);
       if (foundExact) {
-        setSelectedItem(foundExact);
-        setReturnView('inventory');
-        setView('check');
+        openItemView(foundExact, 'overview', 'inventory');
         pushToast('info', `Načteno vybavení ${foundExact.id} — ${foundExact.name}.`);
         return;
       }
@@ -1001,9 +1006,7 @@ export default function App() {
       if (corrected.wasCorrected) {
         const foundCorrected = inventory.find((i) => i.id.toUpperCase() === corrected.id);
         if (foundCorrected) {
-          setSelectedItem(foundCorrected);
-          setReturnView('inventory');
-          setView('check');
+          openItemView(foundCorrected, 'overview', 'inventory');
           pushToast(
             'info',
             `Načteno vybavení ${foundCorrected.id} — ${foundCorrected.name} (automaticky opraveno z ${normalized}).`
@@ -1027,7 +1030,7 @@ export default function App() {
         pushToast('error', `Kód „${scannedId}“ neodpovídá žádné položce v inventáři.`);
       }
     },
-    [inventory, canEditEquipment, pushToast]
+    [inventory, canEditEquipment, openItemView, pushToast]
   );
 
   // Resolve QR deep-link (/item/XXXXXX or /?id=XXXXXX) once authenticated, onboarded, and data is loaded
@@ -1052,10 +1055,10 @@ export default function App() {
     handleScan,
   ]);
 
-  // Keep browser URL synchronized with /item/<ID> while viewing an item's detail & Kontrola screen
+  // Keep browser URL synchronized with /item/<ID> while viewing an item's unified detail page
   useEffect(() => {
     if (!user?.stationId) return;
-    if (view === 'check' && selectedItem) {
+    if (view === 'item' && selectedItem) {
       const targetPath = `/item/${encodeURIComponent(selectedItem.id)}`;
       if (window.location.pathname !== targetPath || window.location.search) {
         window.history.replaceState({}, '', targetPath);
@@ -1084,6 +1087,7 @@ export default function App() {
 
   const handleNavigate = (nextView: AppView) => {
     setSelectedItem(null);
+    setItemTab('overview');
     setView(nextView);
   };
 
@@ -1180,8 +1184,9 @@ export default function App() {
             onOpenQrLabels={() => setView('qr-labels')}
             onOpenModelInCatalog={openModelInCatalog}
             onJumpToInventory={jumpToInventoryWithFilter}
-            onOpenQrModal={setQrModalItem}
-            onOpenCheck={(item) => openCheckView(item, 'dashboard')}
+            onOpenDetail={(item) => openItemView(item, 'overview', 'dashboard')}
+            onOpenQrModal={(item) => openItemView(item, 'qr', 'dashboard')}
+            onOpenCheck={(item) => openItemView(item, 'check', 'dashboard')}
             onOpenAllHistory={() => setView('all-history')}
           />
         )}
@@ -1215,10 +1220,11 @@ export default function App() {
             onExportCsv={handleExportCsv}
             onOpenQrLabels={() => setView('qr-labels')}
             onOpenAdd={() => openAddView()}
-            onOpenCheck={(eq) => openCheckView(eq, 'inventory')}
-            onOpenEdit={openEditView}
-            onOpenHistory={openHistoryView}
-            onOpenQrModal={setQrModalItem}
+            onOpenDetail={(eq) => openItemView(eq, 'overview', 'inventory')}
+            onOpenCheck={(eq) => openItemView(eq, 'check', 'inventory')}
+            onOpenEdit={(eq) => openItemView(eq, 'edit', 'inventory')}
+            onOpenHistory={(eq) => openItemView(eq, 'history', 'inventory')}
+            onOpenQrModal={(eq) => openItemView(eq, 'qr', 'inventory')}
           />
         )}
 
@@ -1302,66 +1308,50 @@ export default function App() {
           />
         )}
 
-        {view === 'edit' && canEditEquipment && selectedItem && (
-          <EquipmentForm
-            key={`edit-${selectedItem.id}`}
-            initialData={selectedItem}
-            existingIds={inventory.map((i) => i.id)}
+        {view === 'item' && selectedItem && (
+          <EquipmentDetailView
+            equipment={selectedItem}
+            activeTab={itemTab}
+            onTabChange={(nextTab) => {
+              if (nextTab === 'edit' && !canEditEquipment) return;
+              setItemTab(nextTab);
+            }}
+            returnLabel={
+              returnView === 'dashboard'
+                ? 'Zpět na přehled'
+                : returnView === 'all-history'
+                  ? 'Zpět na protokol kontrol'
+                  : returnView === 'qr-labels'
+                    ? 'Zpět na QR štítky'
+                    : 'Zpět do inventáře'
+            }
+            onBack={() => {
+              setSelectedItem(null);
+              setItemTab('overview');
+              setView(returnView);
+            }}
+            stationName={stationSettings.stationName || user.stationName || ''}
             categories={categories}
             models={models}
+            categoryMap={categoryMap}
+            modelMap={modelMap}
+            equipmentMap={equipmentMap}
+            existingIds={inventory.map((i) => i.id)}
             stationLocations={stationSettings.locations}
+            latestLog={recentLogs.find((log) => log.equipmentId === selectedItem.id) ?? null}
+            historyRefreshNonce={itemHistoryNonce}
+            defaultPerformer={user.name}
             isAdmin={isAdmin}
             canManageLocations={canManageStation}
+            canEditEquipment={canEditEquipment}
             canChangeCode={canChangeEquipmentCode}
-            onSubmit={handleUpdateEquipment}
-            onCancel={() => {
-              setSelectedItem(null);
-              setView('inventory');
-            }}
-            onDelete={(item) => setPendingDelete(item)}
-            onDuplicate={openDuplicateView}
+            onPerformCheck={handlePerformCheck}
+            onUpdateEquipment={handleUpdateEquipment}
+            onDeleteEquipment={(item) => setPendingDelete(item)}
+            onDuplicateEquipment={openDuplicateView}
             onEditModelInCatalog={openModelInCatalog}
             onManageLocations={canManageStation ? () => setShowSettingsModal(true) : undefined}
           />
-        )}
-
-        {view === 'check' && selectedItem && (
-          <CheckForm
-            equipment={selectedItem}
-            category={categoryMap[selectedItem.categoryId]}
-            model={modelMap[selectedItem.modelId]}
-            defaultPerformer={user.name}
-            onSubmit={handlePerformCheck}
-            onCancel={() => {
-              setSelectedItem(null);
-              setView(returnView);
-            }}
-            onOpenHistory={() => openHistoryView(selectedItem)}
-            onEdit={canEditEquipment ? () => openEditView(selectedItem) : undefined}
-          />
-        )}
-
-        {view === 'history' && selectedItem && (
-          <Suspense
-            fallback={
-              <div className="py-12 text-center text-sm text-slate-500">
-                Načítání historie kontrol...
-              </div>
-            }
-          >
-            <MaintenanceHistory
-              key={`history-${selectedItem.id}`}
-              equipmentMap={equipmentMap}
-              categoryMap={categoryMap}
-              modelMap={modelMap}
-              equipment={selectedItem}
-              onClose={() => {
-                setSelectedItem(null);
-                setView('inventory');
-              }}
-              onSelectEquipmentCheck={(eq) => openCheckView(eq, 'inventory')}
-            />
-          </Suspense>
         )}
 
         {view === 'all-history' && (
@@ -1377,6 +1367,7 @@ export default function App() {
               equipmentMap={equipmentMap}
               categoryMap={categoryMap}
               modelMap={modelMap}
+              onSelectEquipment={(item) => openItemView(item, 'overview', 'all-history')}
             />
           </Suspense>
         )}
@@ -1394,7 +1385,7 @@ export default function App() {
               categoryMap={categoryMap}
               modelMap={modelMap}
               stationName={user.stationName || ''}
-              onSelectEquipment={(item) => setQrModalItem(item)}
+              onSelectEquipment={(item) => openItemView(item, 'qr', 'qr-labels')}
             />
           </Suspense>
         )}
@@ -1404,6 +1395,9 @@ export default function App() {
       {showScanner && (
         <Suspense fallback={null}>
           <Scanner
+            inventory={inventory}
+            categoryMap={categoryMap}
+            modelMap={modelMap}
             existingIds={inventory.map((i) => i.id)}
             onScan={handleScan}
             onClose={() => setShowScanner(false)}
@@ -1418,7 +1412,7 @@ export default function App() {
         modelMap={modelMap}
         onSelectEquipment={(item) => {
           setShowQuickCheckPicker(false);
-          openCheckView(item, 'dashboard');
+          openItemView(item, 'check', 'dashboard');
         }}
         onOpenScanner={() => {
           setShowQuickCheckPicker(false);
@@ -1434,18 +1428,6 @@ export default function App() {
         }
         onClose={() => setShowQuickCheckPicker(false)}
       />
-
-      {qrModalItem && (
-        <Suspense fallback={null}>
-          <QRCodeModal
-            equipment={qrModalItem}
-            categoryName={categoryMap[qrModalItem.categoryId]?.name}
-            modelName={modelMap[qrModalItem.modelId]?.name}
-            stationName={user.stationName || ''}
-            onClose={() => setQrModalItem(null)}
-          />
-        </Suspense>
-      )}
 
       <ConfirmDialog
         open={Boolean(pendingDelete) && canEditEquipment}

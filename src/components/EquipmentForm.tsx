@@ -49,6 +49,7 @@ interface EquipmentFormProps {
   isAdmin: boolean;
   canManageLocations: boolean;
   canChangeCode: boolean;
+  embedded?: boolean;
   onSubmit: (data: EquipmentFormData) => void;
   onCancel: () => void;
   onDelete?: (item: Equipment) => void;
@@ -89,6 +90,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
   isAdmin,
   canManageLocations,
   canChangeCode,
+  embedded = false,
   onSubmit,
   onCancel,
   onDelete,
@@ -483,15 +485,17 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-3xl">
-      <button
-        type="button"
-        onClick={onCancel}
-        className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 transition-colors hover:text-slate-900"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        <span>Zpět do inventáře</span>
-      </button>
+    <div className={embedded ? '' : 'mx-auto max-w-3xl'}>
+      {!embedded && (
+        <button
+          type="button"
+          onClick={onCancel}
+          className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 transition-colors hover:text-slate-900"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          <span>Zpět do inventáře</span>
+        </button>
+      )}
 
       <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
         <div className="border-b border-slate-100 pb-5">

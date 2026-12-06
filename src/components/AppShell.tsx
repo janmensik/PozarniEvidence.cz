@@ -21,26 +21,22 @@ import SettingsMenu from './SettingsMenu';
 export type AppView =
   | 'dashboard'
   | 'inventory'
+  | 'item'
   | 'catalog'
   | 'team'
   | 'admin-users'
   | 'add'
-  | 'edit'
-  | 'check'
-  | 'history'
   | 'all-history'
   | 'qr-labels';
 
 const PAGE_META: Record<AppView, { title: string; breadcrumb: string }> = {
   dashboard: { title: 'Přehled jednotky', breadcrumb: 'Přehled' },
   inventory: { title: 'Inventář vybavení', breadcrumb: 'Inventář' },
+  item: { title: 'Detail vybavení', breadcrumb: 'Inventář / Detail položky' },
   catalog: { title: 'Globální katalog', breadcrumb: 'Globální katalog' },
   team: { title: 'Tým jednotky', breadcrumb: 'Tým jednotky' },
   'admin-users': { title: 'Správa uživatelů', breadcrumb: 'Správa uživatelů' },
   add: { title: 'Nové vybavení', breadcrumb: 'Inventář / Přidat' },
-  edit: { title: 'Úprava vybavení', breadcrumb: 'Inventář / Upravit' },
-  check: { title: 'Záznam kontroly', breadcrumb: 'Inventář / Kontrola' },
-  history: { title: 'Historie položky', breadcrumb: 'Inventář / Historie' },
   'all-history': { title: 'Protokol kontrol', breadcrumb: 'Protokol kontrol' },
   'qr-labels': { title: 'QR štítky k tisku', breadcrumb: 'QR štítky' },
 };
@@ -99,7 +95,7 @@ const AppShell: React.FC<AppShellProps> = ({
       id: 'inventory',
       label: 'Inventář',
       icon: Boxes,
-      isActive: ['inventory', 'add', 'edit', 'check', 'history'].includes(view),
+      isActive: ['inventory', 'item', 'add'].includes(view),
     },
     {
       id: 'catalog',
@@ -322,7 +318,7 @@ const AppShell: React.FC<AppShellProps> = ({
             type="button"
             onClick={() => onNavigate('inventory')}
             className={`flex h-full flex-col items-center justify-center gap-1 transition-colors ${
-              ['inventory', 'add', 'edit', 'check', 'history'].includes(view)
+              ['inventory', 'item', 'add'].includes(view)
                 ? 'text-red-600'
                 : 'text-slate-500'
             }`}

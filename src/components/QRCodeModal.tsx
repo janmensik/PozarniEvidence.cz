@@ -4,34 +4,23 @@ import { Check, Copy, Download, ExternalLink, Link2, Printer, X } from 'lucide-r
 import { Equipment, EquipmentCategory, GlobalEquipmentModel } from '../types';
 import { buildEquipmentCheckUrl, formatIntervalDays } from '../utils';
 
-interface QRCodeModalProps {
-  equipment: Equipment | null;
+export interface QRCodePanelProps {
+  equipment: Equipment;
   categoryName?: string;
   modelName?: string;
   stationName?: string;
-  onClose: () => void;
+  compact?: boolean;
 }
 
-export const QRCodeModal: React.FC<QRCodeModalProps> = ({
+export const QRCodePanel: React.FC<QRCodePanelProps> = ({
   equipment,
   categoryName,
   modelName,
   stationName,
-  onClose,
+  compact = false,
 }) => {
   const [copiedMode, setCopiedMode] = useState<'link' | 'id' | null>(null);
   const qrContainerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!equipment) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [equipment, onClose]);
-
-  if (!equipment) return null;
 
   const qrUrl = buildEquipmentCheckUrl(equipment.id);
 
@@ -62,6 +51,137 @@ export const QRCodeModal: React.FC<QRCodeModalProps> = ({
   };
 
   return (
+    <div>
+      {/* Printable label preview */}
+      <div
+        className={`print-label-card flex flex-col items-center rounded-xl border border-slate-200 bg-slate-50/70 text-center ${
+          compact ? 'mt-5 p-6' : 'p-6 sm:p-8'
+        }`}
+      >
+        <div ref={qrContainerRef} className="rounded-xl border border-slate-200 bg-white p-4">
+          <QRCodeSVG
+            value={qrUrl}
+            size={compact ? 180 : 200}
+            level="M"
+            includeMargin={false}
+            bgColor="#ffffff"
+            fgColor="#0f172a"
+          />
+        </div>
+
+        <div className="mt-4 font-mono text-xl font-semibold tracking-[0.2em] text-slate-900 tabular-nums">
+          {equipment.id}
+        </div>
+        <div className="mt-1 text-sm font-semibold text-slate-900">{equipment.name}</div>
+        {(equipment.inventoryNumber || equipment.serialNumber) && (
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-slate-600">
+            {equipment.inventoryNumber && <span>ev.č. {equipment.inventoryNumber}</span>}
+            {equipment.inventoryNumber && equipment.serialNumber && (
+              <span aria-hidden="true">·</span>
+            )}
+            {equipment.serialNumber && <span>v.č. {equipment.serialNumber}</span>}
+          </div>
+        )}
+        <div className="mt-1 text-xs text-slate-500">
+          {categoryName || 'Vybavení'}
+          {modelName && modelName !== equipment.name ? ` · ${modelName}` : ''}
+        </div>
+        <div className="mt-0.5 text-xs text-slate-500">{equipment.location}</div>
+        {stationName && (
+          <div className="mt-2 text-[11px] font-medium text-slate-400">
+            PožárníEvidence · {stationName} · Interval{' '}
+            {formatIntervalDays(equipment.maintenanceFrequency)}
+          </div>
+        )}
+      </div>
+
+      {/* Direct check deep-link preview */}
+      <div className="no-print mt-3 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+        <div className="flex min-w-0 items-center gap-1.5 text-slate-600">
+          <Link2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+          <a
+            href={qrUrl}
+            className="truncate font-mono text-[11px] text-slate-700 underline decoration-slate-300 underline-offset-2 hover:text-red-600"
+            title="Otevřít odkaz na detail položky"
+          >
+            {qrUrl}
+          </a>
+        </div>
+        <button
+          type="button"
+          onClick={() => handleCopy(qrUrl, 'link')}
+          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-100"
+        >
+          {copiedMode === 'link' ? (
+            <Check className="h-3 w-3 text-emerald-600" />
+          ) : (
+            <ExternalLink className="h-3 w-3" />
+          )}
+          <span>{copiedMode === 'link' ? 'Zkopírováno' : 'Odkaz'}</span>
+        </button>
+      </div>
+
+      <div className="no-print mt-4 grid grid-cols-3 gap-2">
+        <button
+          type="button"
+          onClick={() => handleCopy(equipment.id, 'id')}
+          className="flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+        >
+          {copiedMode === 'id' ? (
+            <Check className="h-3.5 w-3.5 text-emerald-600" />
+          ) : (
+            <Copy className="h-3.5 w-3.5" />
+          )}
+          <span>{copiedMode === 'id' ? 'Zkopírováno' : 'Kód ID'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={handleDownloadSvg}
+          className="flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+        >
+          <Download className="h-3.5 w-3.5" />
+          <span>SVG</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-slate-800"
+        >
+          <Printer className="h-3.5 w-3.5" />
+          <span>Tisknout</span>
+        </button>
+      </div>
+    </div>
+  );
+};
+
+interface QRCodeModalProps {
+  equipment: Equipment | null;
+  categoryName?: string;
+  modelName?: string;
+  stationName?: string;
+  onClose: () => void;
+}
+
+export const QRCodeModal: React.FC<QRCodeModalProps> = ({
+  equipment,
+  categoryName,
+  modelName,
+  stationName,
+  onClose,
+}) => {
+  useEffect(() => {
+    if (!equipment) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [equipment, onClose]);
+
+  if (!equipment) return null;
+
+  return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs"
       role="dialog"
@@ -90,100 +210,13 @@ export const QRCodeModal: React.FC<QRCodeModalProps> = ({
           </button>
         </div>
 
-        {/* Printable label preview */}
-        <div className="print-label-card mt-5 flex flex-col items-center rounded-xl border border-slate-200 bg-slate-50/70 p-6 text-center">
-          <div ref={qrContainerRef} className="rounded-xl border border-slate-200 bg-white p-4">
-            <QRCodeSVG
-              value={qrUrl}
-              size={180}
-              level="M"
-              includeMargin={false}
-              bgColor="#ffffff"
-              fgColor="#0f172a"
-            />
-          </div>
-
-          <div className="mt-4 font-mono text-xl font-semibold tracking-[0.2em] text-slate-900 tabular-nums">
-            {equipment.id}
-          </div>
-          <div className="mt-1 text-sm font-semibold text-slate-900">{equipment.name}</div>
-          {(equipment.inventoryNumber || equipment.serialNumber) && (
-            <div className="mt-1 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-slate-600">
-              {equipment.inventoryNumber && <span>ev.č. {equipment.inventoryNumber}</span>}
-              {equipment.inventoryNumber && equipment.serialNumber && (
-                <span aria-hidden="true">·</span>
-              )}
-              {equipment.serialNumber && <span>v.č. {equipment.serialNumber}</span>}
-            </div>
-          )}
-          <div className="mt-1 text-xs text-slate-500">
-            {categoryName || 'Vybavení'}
-            {modelName && modelName !== equipment.name ? ` · ${modelName}` : ''}
-          </div>
-          <div className="mt-0.5 text-xs text-slate-500">{equipment.location}</div>
-          {stationName && (
-            <div className="mt-2 text-[11px] font-medium text-slate-400">
-              PožárníEvidence · {stationName} · Interval {formatIntervalDays(equipment.maintenanceFrequency)}
-            </div>
-          )}
-        </div>
-
-        {/* Direct check deep-link preview */}
-        <div className="no-print mt-3 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-          <div className="flex min-w-0 items-center gap-1.5 text-slate-600">
-            <Link2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-            <a
-              href={qrUrl}
-              className="truncate font-mono text-[11px] text-slate-700 underline decoration-slate-300 underline-offset-2 hover:text-red-600"
-              title="Otevřít odkaz na detail položky a kontrolu"
-            >
-              {qrUrl}
-            </a>
-          </div>
-          <button
-            type="button"
-            onClick={() => handleCopy(qrUrl, 'link')}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-100"
-          >
-            {copiedMode === 'link' ? (
-              <Check className="h-3 w-3 text-emerald-600" />
-            ) : (
-              <ExternalLink className="h-3 w-3" />
-            )}
-            <span>{copiedMode === 'link' ? 'Zkopírováno' : 'Odkaz'}</span>
-          </button>
-        </div>
-
-        <div className="no-print mt-4 grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={() => handleCopy(equipment.id, 'id')}
-            className="flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
-          >
-            {copiedMode === 'id' ? (
-              <Check className="h-3.5 w-3.5 text-emerald-600" />
-            ) : (
-              <Copy className="h-3.5 w-3.5" />
-            )}
-            <span>{copiedMode === 'id' ? 'Zkopírováno' : 'Kód ID'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleDownloadSvg}
-            className="flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span>SVG</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-slate-800"
-          >
-            <Printer className="h-3.5 w-3.5" />
-            <span>Tisknout</span>
-          </button>
-        </div>
+        <QRCodePanel
+          equipment={equipment}
+          categoryName={categoryName}
+          modelName={modelName}
+          stationName={stationName}
+          compact
+        />
       </div>
     </div>
   );

@@ -16,6 +16,7 @@ import {
   isStructuredEquipmentId,
   isValidEquipmentId,
   isValidPlacePrefix,
+  matchEquipmentSuggestions,
   parseScannedEquipmentId,
   sanitizePlacePrefix,
   suggestPlacePrefix,
@@ -158,4 +159,100 @@ describe('Structured 6-character equipment code engine (27-char GF(27))', () => 
       'DA9K3T'
     );
   });
+
+  it('matches inventory suggestions by partial code, lookalike-corrected code, name, and equipment type', () => {
+    const categories = {
+      'cat-dp': {
+        id: 'cat-dp',
+        name: 'Dýchací technika',
+        defaultCheckIntervalDays: 30,
+        defaultTasks: [],
+        defaultMaintenanceNotes: '',
+      },
+      'cat-hadice': {
+        id: 'cat-hadice',
+        name: 'Požární hadice',
+        defaultCheckIntervalDays: 180,
+        defaultTasks: [],
+        defaultMaintenanceNotes: '',
+      },
+    };
+    const models = {
+      'mod-drager': {
+        id: 'mod-drager',
+        categoryId: 'cat-dp',
+        name: 'PSS 4000',
+        manufacturer: 'Dräger',
+        checkIntervalDays: 30,
+        periodicalChecks: [],
+        maintenanceNotes: '',
+        needsAdminReview: false,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+      'mod-b75': {
+        id: 'mod-b75',
+        categoryId: 'cat-hadice',
+        name: 'Hadice B75 20m',
+        manufacturer: 'Pavliš a Hartmann',
+        checkIntervalDays: 180,
+        periodicalChecks: [],
+        maintenanceNotes: '',
+        needsAdminReview: false,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+    };
+    const items = [
+      {
+        id: 'CA6M4R',
+        name: 'Dýchací přístroj č. 1',
+        inventoryNumber: 'EV-101',
+        categoryId: 'cat-dp',
+        modelId: 'mod-drager',
+        lastCheckDate: null,
+        nextCheckDate: null,
+        maintenanceFrequency: 30,
+        location: 'CAS 20',
+        status: 'Good' as const,
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+      {
+        id: 'DA2K9T',
+        name: 'Tlaková hadice B75 #3',
+        inventoryNumber: 'EV-205',
+        categoryId: 'cat-hadice',
+        modelId: 'mod-b75',
+        lastCheckDate: null,
+        nextCheckDate: null,
+        maintenanceFrequency: 180,
+        location: 'DA Mercedes',
+        status: 'Needs Check' as const,
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+    ];
+
+    // Partial code match (direct)
+    const byCodePrefix = matchEquipmentSuggestions('ca6', items, categories, models);
+    expect(byCodePrefix.map((m) => m.item.id)).toEqual(['CA6M4R']);
+    expect(byCodePrefix[0].matchedByCode).toBe(true);
+
+    // Partial code match via lookalike auto-correction (G -> 6)
+    const byLookalike = matchEquipmentSuggestions('CAG', items, categories, models);
+    expect(byLookalike.map((m) => m.item.id)).toEqual(['CA6M4R']);
+    expect(byLookalike[0].matchedByAutoCorrectedCode).toBe(true);
+
+    // Partial Czech name match without diacritics
+    const byName = matchEquipmentSuggestions('dychaci', items, categories, models);
+    expect(byName.map((m) => m.item.id)).toEqual(['CA6M4R']);
+
+    // Partial equipment type / category match
+    const byType = matchEquipmentSuggestions('pozarni had', items, categories, models);
+    expect(byType.map((m) => m.item.id)).toEqual(['DA2K9T']);
+
+    // Manufacturer / model partial match
+    const byManufacturer = matchEquipmentSuggestions('drager', items, categories, models);
+    expect(byManufacturer.map((m) => m.item.id)).toEqual(['CA6M4R']);
+  });
 });
+

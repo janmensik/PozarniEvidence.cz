@@ -75,6 +75,41 @@ interface RequestOptions extends RequestInit {
 
 const DEFAULT_TIMEOUT_MS = 20_000;
 const LONG_REQUEST_TIMEOUT_MS = 45_000;
+const STARTUP_RETRY_DELAYS_MS = [1500, 2500, 3500, 4500];
+
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = globalThis.setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      globalThis.clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function isServerStartingHtml(text: string): boolean {
+  const lower = text.toLowerCase();
+  return (
+    (lower.includes('<!doctype') || lower.includes('<html')) &&
+    (lower.includes('starting server') ||
+      lower.includes('waking up') ||
+      lower.includes('please wait'))
+  );
+}
+
+function looksLikeHtml(contentType: string, text: string): boolean {
+  if (contentType.toLowerCase().includes('text/html')) return true;
+  const trimmed = text.trimStart().toLowerCase();
+  return trimmed.startsWith('<!doctype') || trimmed.startsWith('<html');
+}
 
 async function fetchWithTimeout(
   path: string,
@@ -116,18 +151,79 @@ async function fetchWithTimeout(
   }
 }
 
+async function fetchApiResponse(
+  path: string,
+  init: RequestOptions = {}
+): Promise<{ response: Response; rawText: string | null }> {
+  for (let attempt = 0; attempt <= STARTUP_RETRY_DELAYS_MS.length; attempt += 1) {
+    const response = await fetchWithTimeout(path, init);
+    if (response.status === 204) {
+      return { response, rawText: null };
+    }
+
+    const contentType = response.headers.get('content-type') || '';
+    const isJsonContent = contentType.toLowerCase().includes('application/json');
+    if (isJsonContent) {
+      return { response, rawText: null };
+    }
+
+    const rawText = await response.text();
+    if (isServerStartingHtml(rawText) && attempt < STARTUP_RETRY_DELAYS_MS.length) {
+      await sleepWithAbort(STARTUP_RETRY_DELAYS_MS[attempt], init.signal ?? undefined);
+      continue;
+    }
+
+    return { response, rawText };
+  }
+
+  const response = await fetchWithTimeout(path, init);
+  return { response, rawText: null };
+}
+
+async function parseApiResponse<T>(response: Response, preReadText: string | null): Promise<T> {
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  const contentType = response.headers.get('content-type') || '';
+  const text = preReadText !== null ? preReadText : await response.text();
+
+  if (looksLikeHtml(contentType, text)) {
+    if (isServerStartingHtml(text)) {
+      throw new Error('Server se právě spouští. Počkejte prosím pár sekund a zkuste to znovu.');
+    }
+    throw new Error(
+      'API server je dočasně nedostupný nebo vrátila brána HTML místo JSON. Obnovte prosím stránku a zkuste to znovu.'
+    );
+  }
+
+  let parsed: unknown = null;
+  if (text.trim()) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      if (!response.ok) {
+        throw new Error(`Požadavek selhal (${response.status}).`);
+      }
+      throw new Error('Server vrátil neplatnou odpověď. Zkuste to prosím znovu.');
+    }
+  }
+
+  if (!response.ok) {
+    const errBody = parsed as { error?: string } | null;
+    throw new Error(errBody?.error || `Požadavek selhal (${response.status}).`);
+  }
+
+  return parsed as T;
+}
+
 async function publicRequest<T>(path: string, init: RequestOptions = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const response = await fetchWithTimeout(path, { ...init, headers });
-  if (!response.ok) {
-    const errBody = (await response.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(errBody?.error || `Požadavek selhal (${response.status}).`);
-  }
-  if (response.status === 204) return undefined as T;
-  return (await response.json()) as T;
+  const { response, rawText } = await fetchApiResponse(path, { ...init, headers });
+  return parseApiResponse<T>(response, rawText);
 }
 
 async function apiRequest<T>(
@@ -146,7 +242,7 @@ async function apiRequest<T>(
     headers.set('Content-Type', 'application/json');
   }
 
-  const response = await fetchWithTimeout(path, {
+  const { response, rawText } = await fetchApiResponse(path, {
     ...init,
     headers,
   });
@@ -159,29 +255,15 @@ async function apiRequest<T>(
       if (init.body && !retryHeaders.has('Content-Type')) {
         retryHeaders.set('Content-Type', 'application/json');
       }
-      const retryRes = await fetchWithTimeout(path, {
+      const retryResult = await fetchApiResponse(path, {
         ...init,
         headers: retryHeaders,
       });
-      if (retryRes.ok) {
-        if (retryRes.status === 204) return undefined as T;
-        return (await retryRes.json()) as T;
-      }
-      const errBody = (await retryRes.json().catch(() => null)) as { error?: string } | null;
-      throw new Error(errBody?.error || `Požadavek selhal (${retryRes.status}).`);
+      return parseApiResponse<T>(retryResult.response, retryResult.rawText);
     }
   }
 
-  if (!response.ok) {
-    const errBody = (await response.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(errBody?.error || `Požadavek selhal (${response.status}).`);
-  }
-
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  return (await response.json()) as T;
+  return parseApiResponse<T>(response, rawText);
 }
 
 export const apiService = {

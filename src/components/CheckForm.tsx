@@ -30,6 +30,7 @@ interface CheckFormProps {
   category?: EquipmentCategory;
   model?: GlobalEquipmentModel;
   defaultPerformer?: string;
+  embedded?: boolean;
   onSubmit: (log: CheckFormData) => void;
   onCancel: () => void;
   onOpenHistory?: () => void;
@@ -71,6 +72,7 @@ const CheckForm: React.FC<CheckFormProps> = ({
   category,
   model,
   defaultPerformer = '',
+  embedded = false,
   onSubmit,
   onCancel,
   onOpenHistory,
@@ -143,83 +145,96 @@ const CheckForm: React.FC<CheckFormProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-2xl">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 transition-colors hover:text-slate-900"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          <span>Zpět</span>
-        </button>
+    <div className={embedded ? '' : 'mx-auto max-w-2xl'}>
+      {!embedded && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 transition-colors hover:text-slate-900"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Zpět</span>
+          </button>
 
-        <div className="flex items-center gap-2">
-          {onOpenHistory && (
-            <button
-              type="button"
-              onClick={onOpenHistory}
-              className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
-            >
-              <History className="h-3.5 w-3.5" />
-              <span>Historie kontrol</span>
-            </button>
-          )}
-          {onEdit && (
-            <button
-              type="button"
-              onClick={onEdit}
-              className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              <span>Upravit položku</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
-        <div className="border-b border-slate-100 pb-5">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
-            <span className="font-mono font-semibold text-slate-800 tabular-nums">
-              {equipment.id}
-            </span>
-            {equipment.inventoryNumber && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono text-slate-700">ev.č. {equipment.inventoryNumber}</span>
-              </>
+          <div className="flex items-center gap-2">
+            {onOpenHistory && (
+              <button
+                type="button"
+                onClick={onOpenHistory}
+                className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
+              >
+                <History className="h-3.5 w-3.5" />
+                <span>Historie kontrol</span>
+              </button>
             )}
-            {equipment.serialNumber && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono text-slate-600">Výr. č.: {equipment.serialNumber}</span>
-              </>
+            {onEdit && (
+              <button
+                type="button"
+                onClick={onEdit}
+                className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                <span>Upravit položku</span>
+              </button>
             )}
-            <span aria-hidden="true">·</span>
-            <span>{category?.name ?? 'Ostatní'}</span>
-            {model && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-medium text-slate-700">{model.name}</span>
-              </>
-            )}
-            <span aria-hidden="true">·</span>
-            <span>{equipment.location}</span>
-            <span aria-hidden="true">·</span>
-            <span className={`font-semibold ${getStatusTextClass(equipment.status)}`}>
-              Aktuálně: {getStatusLabel(equipment.status)}
-            </span>
           </div>
-          <h1 className="mt-1.5 text-xl font-bold tracking-tight text-slate-900">
-            Detail a kontrola — {equipment.name}
-          </h1>
-          <p className="mt-1 text-xs text-slate-500 tabular-nums">
-            Poslední kontrola: {formatCzechDate(equipment.lastCheckDate)} · Příští termín po
-            zapsání: {formatCzechDate(nextScheduledIso)} (interval{' '}
-            {formatIntervalDays(equipment.maintenanceFrequency)})
-          </p>
         </div>
+      )}
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-7">
+        {!embedded ? (
+          <div className="border-b border-slate-100 pb-5">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+              <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                {equipment.id}
+              </span>
+              {equipment.inventoryNumber && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono text-slate-700">ev.č. {equipment.inventoryNumber}</span>
+                </>
+              )}
+              {equipment.serialNumber && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono text-slate-600">Výr. č.: {equipment.serialNumber}</span>
+                </>
+              )}
+              <span aria-hidden="true">·</span>
+              <span>{category?.name ?? 'Ostatní'}</span>
+              {model && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-medium text-slate-700">{model.name}</span>
+                </>
+              )}
+              <span aria-hidden="true">·</span>
+              <span>{equipment.location}</span>
+              <span aria-hidden="true">·</span>
+              <span className={`font-semibold ${getStatusTextClass(equipment.status)}`}>
+                Aktuálně: {getStatusLabel(equipment.status)}
+              </span>
+            </div>
+            <h1 className="mt-1.5 text-xl font-bold tracking-tight text-slate-900">
+              Detail a kontrola — {equipment.name}
+            </h1>
+            <p className="mt-1 text-xs text-slate-500 tabular-nums">
+              Poslední kontrola: {formatCzechDate(equipment.lastCheckDate)} · Příští termín po
+              zapsání: {formatCzechDate(nextScheduledIso)} (interval{' '}
+              {formatIntervalDays(equipment.maintenanceFrequency)})
+            </p>
+          </div>
+        ) : (
+          <div className="border-b border-slate-100 pb-4">
+            <h2 className="text-base font-semibold text-slate-900">Zapsat novou kontrolu</h2>
+            <p className="mt-1 text-xs text-slate-500 tabular-nums">
+              Poslední kontrola: {formatCzechDate(equipment.lastCheckDate)} · Příští termín po
+              zapsání: {formatCzechDate(nextScheduledIso)} (interval{' '}
+              {formatIntervalDays(equipment.maintenanceFrequency)})
+            </p>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-6">
           {/* Item-specific & model maintenance notes */}

@@ -65,6 +65,7 @@ interface InventoryViewProps {
   onExportCsv: () => void;
   onOpenQrLabels: () => void;
   onOpenAdd: () => void;
+  onOpenDetail: (item: Equipment) => void;
   onOpenCheck: (item: Equipment) => void;
   onOpenEdit: (item: Equipment) => void;
   onOpenHistory: (item: Equipment) => void;
@@ -99,6 +100,7 @@ const InventoryView: React.FC<InventoryViewProps> = ({
   onExportCsv,
   onOpenQrLabels,
   onOpenAdd,
+  onOpenDetail,
   onOpenCheck,
   onOpenEdit,
   onOpenHistory,
@@ -344,12 +346,16 @@ const InventoryView: React.FC<InventoryViewProps> = ({
                     return (
                       <tr
                         key={item.id}
-                        className={`transition-colors ${
+                        onClick={() => onOpenDetail(item)}
+                        className={`group cursor-pointer transition-colors ${
                           isSelected ? 'bg-red-50/40' : 'hover:bg-slate-50/70'
                         }`}
                       >
                         {canEditEquipment && (
-                          <td className="py-3.5 pr-2 pl-5 align-middle">
+                          <td
+                            className="py-3.5 pr-2 pl-5 align-middle"
+                            onClick={(e) => e.stopPropagation()}
+                          >
                             <input
                               type="checkbox"
                               checked={isSelected}
@@ -364,7 +370,7 @@ const InventoryView: React.FC<InventoryViewProps> = ({
                             !canEditEquipment ? 'pl-5' : ''
                           }`}
                         >
-                          <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+                          <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums transition-colors group-hover:text-red-600">
                             {item.id}
                           </div>
                           {item.inventoryNumber && (
@@ -374,7 +380,16 @@ const InventoryView: React.FC<InventoryViewProps> = ({
                           )}
                         </td>
                         <td className="px-3 py-3.5 align-middle">
-                          <div className="font-semibold text-slate-900">{item.name}</div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenDetail(item);
+                            }}
+                            className="text-left font-semibold text-slate-900 transition-colors group-hover:text-red-600 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+                          >
+                            {item.name}
+                          </button>
                           <div className="mt-0.5 text-xs text-slate-500">
                             {cat?.name ?? 'Ostatní'}
                             {model ? ` · ${model.name}` : ''}
@@ -398,7 +413,10 @@ const InventoryView: React.FC<InventoryViewProps> = ({
                             {getStatusLabel(item.status)}
                           </span>
                         </td>
-                        <td className="py-3.5 pr-5 pl-3 align-middle text-right whitespace-nowrap">
+                        <td
+                          className="py-3.5 pr-5 pl-3 align-middle text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           <div className="inline-flex items-center justify-end gap-1.5">
                             <button
                               type="button"
@@ -472,6 +490,7 @@ const InventoryView: React.FC<InventoryViewProps> = ({
                 modelName={modelMap[item.modelId]?.name}
                 selected={canEditEquipment && selectedIdSet.has(item.id)}
                 onToggleSelect={canEditEquipment ? onToggleSelectItem : undefined}
+                onOpenDetail={onOpenDetail}
                 onEdit={canEditEquipment ? onOpenEdit : undefined}
                 onCheck={onOpenCheck}
                 onHistory={onOpenHistory}

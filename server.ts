@@ -126,9 +126,24 @@ function createAuthRateLimiter(max: number, message: string) {
   });
 }
 
+function resolveServerPort(): number {
+  for (let i = 2; i < process.argv.length; i += 1) {
+    const arg = process.argv[i];
+    if (arg === '--port' || arg === '-p') {
+      const parsed = Number(process.argv[i + 1]);
+      if (Number.isInteger(parsed) && parsed > 0 && parsed < 65536) return parsed;
+    } else if (arg.startsWith('--port=')) {
+      const parsed = Number(arg.slice('--port='.length));
+      if (Number.isInteger(parsed) && parsed > 0 && parsed < 65536) return parsed;
+    }
+  }
+  const envPort = Number(process.env.PORT);
+  return Number.isInteger(envPort) && envPort > 0 && envPort < 65536 ? envPort : 3000;
+}
+
 async function startServer() {
   const app = express();
-  const PORT = Number(process.env.PORT) || 3000;
+  const PORT = resolveServerPort();
 
   warnIfInsecureSessionConfig();
   if (process.env.NODE_ENV === 'production' && !process.env.APP_URL?.trim()) {
@@ -788,6 +803,11 @@ async function startServer() {
       res.json(result);
     })
   );
+
+  // Return JSON 404 for unknown /api/* endpoints instead of falling through to SPA HTML
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'Požadovaný API endpoint neexistuje.' });
+  });
 
   // --- Central API Error Middleware ---
   app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {

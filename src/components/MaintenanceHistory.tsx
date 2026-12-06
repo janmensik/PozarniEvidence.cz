@@ -29,8 +29,10 @@ interface MaintenanceHistoryProps {
   categoryMap?: Record<string, EquipmentCategory>;
   modelMap?: Record<string, GlobalEquipmentModel>;
   equipment?: Equipment | null;
+  embedded?: boolean;
   onClose?: () => void;
   onSelectEquipmentCheck?: (item: Equipment) => void;
+  onSelectEquipment?: (item: Equipment) => void;
 }
 
 const MaintenanceHistory: React.FC<MaintenanceHistoryProps> = ({
@@ -38,8 +40,10 @@ const MaintenanceHistory: React.FC<MaintenanceHistoryProps> = ({
   categoryMap = {},
   modelMap = {},
   equipment,
+  embedded = false,
   onClose,
   onSelectEquipmentCheck,
+  onSelectEquipment,
 }) => {
   const [logs, setLogs] = useState<MaintenanceLog[]>([]);
   const [totalCount, setTotalCount] = useState<number>(0);
@@ -164,7 +168,7 @@ const MaintenanceHistory: React.FC<MaintenanceHistoryProps> = ({
 
   return (
     <div className="space-y-5">
-      {equipment && onClose && (
+      {!embedded && equipment && onClose && (
         <button
           type="button"
           onClick={onClose}
@@ -175,81 +179,121 @@ const MaintenanceHistory: React.FC<MaintenanceHistoryProps> = ({
         </button>
       )}
 
-      <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">
-            {equipment ? `Historie kontrol — ${equipment.name}` : 'Protokol kontrol jednotky'}
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            {equipment ? (
-              <>
-                <span className="font-mono font-semibold text-slate-700">{equipment.id}</span>
-                {equipment.inventoryNumber ? (
-                  <>
-                    {' '}
-                    · <span className="font-mono text-slate-700">ev.č. {equipment.inventoryNumber}</span>
-                  </>
-                ) : null}
-                {equipment.serialNumber ? (
-                  <>
-                    {' '}
-                    · <span className="font-mono text-slate-600">Výr. č.: {equipment.serialNumber}</span>
-                  </>
-                ) : null}{' '}
-                · {categoryMap[equipment.categoryId]?.name ?? 'Ostatní'}
-                {modelMap[equipment.modelId] ? ` · ${modelMap[equipment.modelId].name}` : ''} ·{' '}
-                {equipment.location} ·{' '}
-                {loading ? (
-                  'Načítání…'
-                ) : hasMore ? (
-                  <span className="tabular-nums">
-                    Načteno {logs.length} z {totalCount} záznamů
-                  </span>
-                ) : (
-                  <span className="tabular-nums">Celkem {totalCount} záznamů</span>
-                )}
-              </>
-            ) : loading ? (
-              'Načítání chronologického protokolu kontrol…'
+      {embedded ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="text-sm text-slate-600">
+            {loading ? (
+              'Načítání záznamů kontrol…'
             ) : hasMore ? (
-              <>
-                Chronologický přehled provedených kontrol — načteno{' '}
-                <span className="font-medium text-slate-700 tabular-nums">{logs.length}</span> z{' '}
-                <span className="font-medium text-slate-700 tabular-nums">{totalCount}</span>{' '}
-                odpovídajících záznamů.
-              </>
+              <span className="tabular-nums">
+                Načteno <strong className="text-slate-900">{logs.length}</strong> z{' '}
+                <strong className="text-slate-900">{totalCount}</strong> kontrol
+              </span>
             ) : (
-              <>
-                Chronologický přehled provedených kontrol (zobrazeno všech{' '}
-                <span className="font-medium text-slate-700 tabular-nums">{totalCount}</span>{' '}
-                odpovídajících záznamů).
-              </>
+              <span className="tabular-nums">
+                Celkem <strong className="text-slate-900">{totalCount}</strong>{' '}
+                {totalCount === 1 ? 'záznam' : totalCount >= 2 && totalCount <= 4 ? 'záznamy' : 'záznamů'}
+              </span>
             )}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => setReloadNonce((n) => n + 1)}
-            disabled={loading}
-            className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Obnovit</span>
-          </button>
-
-          {equipment && onSelectEquipmentCheck && (
+          </div>
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => onSelectEquipmentCheck(equipment)}
-              className="min-h-[40px] whitespace-nowrap rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700"
+              onClick={() => setReloadNonce((n) => n + 1)}
+              disabled={loading}
+              className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60"
             >
-              Provést novou kontrolu
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Obnovit</span>
             </button>
-          )}
+            {equipment && onSelectEquipmentCheck && (
+              <button
+                type="button"
+                onClick={() => onSelectEquipmentCheck(equipment)}
+                className="min-h-[36px] whitespace-nowrap rounded-xl bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-red-700"
+              >
+                Provést novou kontrolu
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end">
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-slate-900">
+              {equipment ? `Historie kontrol — ${equipment.name}` : 'Protokol kontrol jednotky'}
+            </h1>
+            <p className="mt-1 text-sm text-slate-500">
+              {equipment ? (
+                <>
+                  <span className="font-mono font-semibold text-slate-700">{equipment.id}</span>
+                  {equipment.inventoryNumber ? (
+                    <>
+                      {' '}
+                      · <span className="font-mono text-slate-700">ev.č. {equipment.inventoryNumber}</span>
+                    </>
+                  ) : null}
+                  {equipment.serialNumber ? (
+                    <>
+                      {' '}
+                      · <span className="font-mono text-slate-600">Výr. č.: {equipment.serialNumber}</span>
+                    </>
+                  ) : null}{' '}
+                  · {categoryMap[equipment.categoryId]?.name ?? 'Ostatní'}
+                  {modelMap[equipment.modelId] ? ` · ${modelMap[equipment.modelId].name}` : ''} ·{' '}
+                  {equipment.location} ·{' '}
+                  {loading ? (
+                    'Načítání…'
+                  ) : hasMore ? (
+                    <span className="tabular-nums">
+                      Načteno {logs.length} z {totalCount} záznamů
+                    </span>
+                  ) : (
+                    <span className="tabular-nums">Celkem {totalCount} záznamů</span>
+                  )}
+                </>
+              ) : loading ? (
+                'Načítání chronologického protokolu kontrol…'
+              ) : hasMore ? (
+                <>
+                  Chronologický přehled provedených kontrol — načteno{' '}
+                  <span className="font-medium text-slate-700 tabular-nums">{logs.length}</span> z{' '}
+                  <span className="font-medium text-slate-700 tabular-nums">{totalCount}</span>{' '}
+                  odpovídajících záznamů.
+                </>
+              ) : (
+                <>
+                  Chronologický přehled provedených kontrol (zobrazeno všech{' '}
+                  <span className="font-medium text-slate-700 tabular-nums">{totalCount}</span>{' '}
+                  odpovídajících záznamů).
+                </>
+              )}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => setReloadNonce((n) => n + 1)}
+              disabled={loading}
+              className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Obnovit</span>
+            </button>
+
+            {equipment && onSelectEquipmentCheck && (
+              <button
+                type="button"
+                onClick={() => onSelectEquipmentCheck(equipment)}
+                className="min-h-[40px] whitespace-nowrap rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700"
+              >
+                Provést novou kontrolu
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Filter toolbar */}
       <div className="space-y-3">
@@ -386,13 +430,30 @@ const MaintenanceHistory: React.FC<MaintenanceHistoryProps> = ({
                         <span className="text-slate-300" aria-hidden="true">
                           ·
                         </span>
-                        <span className="font-mono text-xs font-semibold text-slate-600">
-                          {log.equipmentId}
-                        </span>
-                        {linkedItem && (
-                          <span className="text-sm font-semibold text-slate-900">
-                            {linkedItem.name}
-                          </span>
+                        {linkedItem && onSelectEquipment ? (
+                          <button
+                            type="button"
+                            onClick={() => onSelectEquipment(linkedItem)}
+                            className="inline-flex items-baseline gap-2 text-left hover:underline"
+                          >
+                            <span className="font-mono text-xs font-semibold text-slate-600">
+                              {log.equipmentId}
+                            </span>
+                            <span className="text-sm font-semibold text-slate-900">
+                              {linkedItem.name}
+                            </span>
+                          </button>
+                        ) : (
+                          <>
+                            <span className="font-mono text-xs font-semibold text-slate-600">
+                              {log.equipmentId}
+                            </span>
+                            {linkedItem && (
+                              <span className="text-sm font-semibold text-slate-900">
+                                {linkedItem.name}
+                              </span>
+                            )}
+                          </>
                         )}
                       </>
                     )}

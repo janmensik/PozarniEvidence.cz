@@ -51,6 +51,7 @@ interface DashboardViewProps {
   onOpenQrLabels: () => void;
   onOpenModelInCatalog: (modelId: string) => void;
   onJumpToInventory: (filter: StatusFilter) => void;
+  onOpenDetail: (item: Equipment) => void;
   onOpenQrModal: (item: Equipment) => void;
   onOpenCheck: (item: Equipment) => void;
   onOpenAllHistory: () => void;
@@ -74,6 +75,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenQrLabels,
   onOpenModelInCatalog,
   onJumpToInventory,
+  onOpenDetail,
   onOpenQrModal,
   onOpenCheck,
   onOpenAllHistory,
@@ -290,9 +292,13 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                     key={item.id}
                     className="flex flex-col justify-between gap-3 px-6 py-4 transition-colors hover:bg-slate-50/70 sm:flex-row sm:items-center"
                   >
-                    <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => onOpenDetail(item)}
+                      className="group min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+                    >
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                        <span className="font-mono font-semibold text-slate-700 tabular-nums">
+                        <span className="font-mono font-semibold text-slate-700 tabular-nums transition-colors group-hover:text-red-600">
                           {item.id}
                         </span>
                         {item.inventoryNumber && (
@@ -318,14 +324,14 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                           {formatRelativeDue(item.nextCheckDate)}
                         </span>
                       </div>
-                      <div className="mt-1 truncate text-sm font-semibold text-slate-900">
+                      <div className="mt-1 truncate text-sm font-semibold text-slate-900 transition-colors group-hover:text-red-600">
                         {item.name}
                       </div>
                       <div className="mt-0.5 truncate text-xs text-slate-500">
                         {item.location} · {cat?.name ?? 'Ostatní'}
                         {item.serialNumber ? ` · Výr. č.: ${item.serialNumber}` : ''}
                       </div>
-                    </div>
+                    </button>
 
                     <div className="flex shrink-0 items-center gap-2">
                       <button
@@ -377,10 +383,14 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="divide-y divide-slate-100">
               {recentLogs.slice(0, 5).map((log) => {
                 const eq = equipmentMap[log.equipmentId];
-                return (
-                  <div key={log.id} className="px-6 py-4">
+                const body = (
+                  <>
                     <div className="flex items-baseline justify-between gap-2">
-                      <span className="truncate text-sm font-semibold text-slate-900">
+                      <span
+                        className={`truncate text-sm font-semibold text-slate-900 ${
+                          eq ? 'transition-colors group-hover:text-red-600' : ''
+                        }`}
+                      >
                         {eq ? eq.name : log.equipmentId}
                       </span>
                       <span
@@ -401,6 +411,21 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         {log.notes}
                       </p>
                     )}
+                  </>
+                );
+
+                return eq ? (
+                  <button
+                    key={log.id}
+                    type="button"
+                    onClick={() => onOpenDetail(eq)}
+                    className="group block w-full px-6 py-4 text-left transition-colors hover:bg-slate-50/70 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-red-600"
+                  >
+                    {body}
+                  </button>
+                ) : (
+                  <div key={log.id} className="px-6 py-4">
+                    {body}
                   </div>
                 );
               })}

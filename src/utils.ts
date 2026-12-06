@@ -723,3 +723,166 @@ export function exportInventoryToCsv(
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+
+/**
+ * Strips Czech/Unicode combining diacritics and lowercases text for accent-insensitive search.
+ */
+export function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export interface EquipmentSuggestionMatch {
+  item: Equipment;
+  matchedByCode: boolean;
+  matchedByAutoCorrectedCode: boolean;
+}
+
+/**
+ * Ranks partial inventory matches for manual lookup by 6-char code (raw or lookalike-corrected),
+ * item name, equipment type/category, model/manufacturer, location, inventory number, or serial number.
+ */
+export function matchEquipmentSuggestions(
+  rawQuery: string,
+  inventory: Equipment[],
+  categoryMap: Record<string, EquipmentCategory> = {},
+  modelMap: Record<string, GlobalEquipmentModel> = {},
+  limit = 10
+): EquipmentSuggestionMatch[] {
+  const trimmed = rawQuery.trim();
+  if (!trimmed) {
+    return [...inventory]
+      .sort((a, b) => {
+        const prioDiff = STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status];
+        if (prioDiff !== 0) return prioDiff;
+        return a.name.localeCompare(b.name, 'cs');
+      })
+      .slice(0, limit)
+      .map((item) => ({
+        item,
+        matchedByCode: false,
+        matchedByAutoCorrectedCode: false,
+      }));
+  }
+
+  const normalizedQuery = normalizeSearchText(trimmed);
+  const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
+  const isCodeLike = /^[A-Za-z0-9]{1,6}$/.test(trimmed);
+  const rawCodeUpper = isCodeLike ? trimmed.toUpperCase() : '';
+  const correctedCodeUpper = isCodeLike ? autoCorrectCodeChars(rawCodeUpper).value : '';
+  const hasCorrection = isCodeLike && correctedCodeUpper !== rawCodeUpper;
+
+  const scored: Array<EquipmentSuggestionMatch & { score: number }> = [];
+
+  for (const item of inventory) {
+    const idUpper = item.id.trim().toUpperCase();
+    const categoryName = categoryMap[item.categoryId]?.name ?? getLegacyTypeLabel(item.type);
+    const model = modelMap[item.modelId];
+    const modelName = model?.name ?? '';
+    const manufacturer = model?.manufacturer ?? '';
+
+    const normName = normalizeSearchText(item.name);
+    const normCategory = normalizeSearchText(categoryName);
+    const normModel = normalizeSearchText(modelName);
+    const normManufacturer = normalizeSearchText(manufacturer);
+    const normLocation = normalizeSearchText(item.location);
+    const normInv = normalizeSearchText(item.inventoryNumber ?? '');
+    const normSerial = normalizeSearchText(item.serialNumber ?? '');
+
+    let score = 0;
+    let matchedByCode = false;
+    let matchedByAutoCorrectedCode = false;
+
+    if (isCodeLike) {
+      if (idUpper === rawCodeUpper) {
+        score = 1000;
+        matchedByCode = true;
+      } else if (hasCorrection && idUpper === correctedCodeUpper) {
+        score = 950;
+        matchedByCode = true;
+        matchedByAutoCorrectedCode = true;
+      } else if (idUpper.startsWith(rawCodeUpper)) {
+        score = 850;
+        matchedByCode = true;
+      } else if (hasCorrection && idUpper.startsWith(correctedCodeUpper)) {
+        score = 800;
+        matchedByCode = true;
+        matchedByAutoCorrectedCode = true;
+      } else if (idUpper.includes(rawCodeUpper)) {
+        score = 650;
+        matchedByCode = true;
+      } else if (hasCorrection && idUpper.includes(correctedCodeUpper)) {
+        score = 600;
+        matchedByCode = true;
+        matchedByAutoCorrectedCode = true;
+      }
+    }
+
+    const combinedSearchable = [
+      idUpper.toLowerCase(),
+      normName,
+      normCategory,
+      normModel,
+      normManufacturer,
+      normLocation,
+      normInv,
+      normSerial,
+    ].join(' ');
+
+    const allTokensMatch =
+      tokens.length > 0 &&
+      tokens.every((token) => {
+        if (combinedSearchable.includes(token)) return true;
+        if (/^[a-z0-9]{1,6}$/.test(token)) {
+          const correctedToken = autoCorrectCodeChars(token.toUpperCase()).value.toLowerCase();
+          if (idUpper.toLowerCase().includes(correctedToken)) return true;
+        }
+        return false;
+      });
+
+    if (allTokensMatch) {
+      let textScore = 300;
+      if (normName === normalizedQuery) textScore = 760;
+      else if (normName.startsWith(normalizedQuery)) textScore = 700;
+      else if (normCategory.startsWith(normalizedQuery)) textScore = 640;
+      else if (normInv && normInv.startsWith(normalizedQuery)) textScore = 620;
+      else if (normName.includes(normalizedQuery)) textScore = 540;
+      else if (normCategory.includes(normalizedQuery)) textScore = 500;
+      else if (normModel.includes(normalizedQuery) || normManufacturer.includes(normalizedQuery)) {
+        textScore = 460;
+      } else if (normLocation.includes(normalizedQuery)) {
+        textScore = 420;
+      }
+
+      if (textScore > score) {
+        score = textScore;
+      }
+    }
+
+    if (score > 0) {
+      scored.push({
+        item,
+        score,
+        matchedByCode,
+        matchedByAutoCorrectedCode,
+      });
+    }
+  }
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    const prioDiff = STATUS_PRIORITY[a.item.status] - STATUS_PRIORITY[b.item.status];
+    if (prioDiff !== 0) return prioDiff;
+    return a.item.name.localeCompare(b.item.name, 'cs');
+  });
+
+  return scored.slice(0, limit).map(({ item, matchedByCode, matchedByAutoCorrectedCode }) => ({
+    item,
+    matchedByCode,
+    matchedByAutoCorrectedCode,
+  }));
+}
+
