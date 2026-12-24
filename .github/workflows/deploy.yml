@@ -1,6 +1,9 @@
-name: Deploy to Cloud Run
+name: Test and deploy to Cloud Run
 
-# Automatic redeployment to Google Cloud Run on every push to main.
+# Tests every pull request and push to main, then redeploys main to Google Cloud Run.
+#
+# Database migrations (src/db/migrations) run when the new revision starts. If they fail, the
+# revision never becomes ready and Cloud Run keeps serving the previous one.
 #
 # Required GitHub repository settings (Settings -> Secrets and variables -> Actions):
 #   Secrets:
@@ -22,6 +25,7 @@ on:
   push:
     branches:
       - main
+  pull_request:
   workflow_dispatch:
 
 concurrency:
@@ -30,11 +34,24 @@ concurrency:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  build-and-deploy:
+  test:
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: test
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - name: Checkout repository
@@ -52,11 +69,43 @@ jobs:
       - name: Typecheck
         run: npm run lint
 
-      - name: Run tests
-        run: npm test
+      - name: Check that schema changes have a migration
+        env:
+          SQL_HOST: unused
+          SQL_DB_NAME: unused
+          SQL_ADMIN_USER: unused
+          SQL_ADMIN_PASSWORD: unused
+        run: |
+          npm run db:generate
+          if [ -n "$(git status --porcelain src/db/migrations)" ]; then
+            echo "::error::src/db/schema.ts changed without a migration. Run 'npm run db:generate' and commit the result."
+            exit 1
+          fi
+
+      - name: Run migrations and tests
+        env:
+          SQL_HOST: localhost
+          SQL_DB_NAME: test
+          SQL_USER: postgres
+          SQL_PASSWORD: test
+        run: |
+          npm run db:migrate
+          npm test
 
       - name: Build frontend
         run: npm run build
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
 
       - name: Validate deployment configuration
         env:

@@ -42,9 +42,9 @@
    cp .env.example .env
    ```
 
-3. **Push database schema**
+3. **Create or update the database schema**
    ```bash
-   npx drizzle-kit push --config=src/db/drizzle.config.ts
+   npm run db:migrate
    ```
 
 4. **Start the development server** (runs Express API + Vite dev middleware on port `3000`)
@@ -61,12 +61,14 @@
 | `npm run start` | Runs the production Node.js 22 server (`node server.ts`) serving `dist/` and `/api/*` |
 | `npm run clean` | Cross-platform removal of the `dist/` build output |
 | `npm run lint` | Runs strict TypeScript (`"strict": true`) typechecking (`tsc --noEmit`) |
-| `npm test` | Runs Vitest unit & PostgreSQL repository integration tests (`vitest run`) |
+| `npm test` | Runs Vitest unit & PostgreSQL repository integration tests (`vitest run`); the integration tests are skipped unless `SQL_*` variables point to a database |
+| `npm run db:generate` | Creates a migration in `src/db/migrations` after a change to `src/db/schema.ts` |
+| `npm run db:migrate` | Applies pending migrations to the configured database |
 
 ---
 
 ## Deployment
 
-PožárníEvidence includes a multi-stage non-root `Dockerfile` (`node:22-slim` with `/healthz` healthcheck) and a GitHub Actions workflow (`.github/workflows/deploy.yml`) that automatically typechecks, runs unit tests, builds, and redeploys to **Google Cloud Run** on every push to `main`.
+PožárníEvidence includes a multi-stage non-root `Dockerfile` (`node:22-slim` with `/healthz` healthcheck) and a GitHub Actions workflow (`.github/workflows/deploy.yml`) that typechecks, tests against PostgreSQL, and builds every pull request and push to `main`, then redeploys `main` to **Google Cloud Run**. Database migrations run when the new version starts.
 
 See **[APP.md](./APP.md)** for full environment variable documentation, Cloud Run CI/CD secrets/variables setup, database schema details, and system architecture.
