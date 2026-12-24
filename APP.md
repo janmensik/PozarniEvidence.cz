@@ -192,6 +192,12 @@ All newly generated and renamed equipment IDs follow a human-proof, typo-detecti
 
 Defined in `src/db/schema.ts` and managed with Drizzle ORM (`drizzle-kit` config in `src/db/drizzle.config.ts`).
 
+**Changing the schema:** edit `src/db/schema.ts`, run `npm run db:generate`, review the SQL it writes to `src/db/migrations`, and commit both. CI fails if a schema change has no migration.
+
+**Applying migrations:** the production server applies pending migrations before it accepts traffic (`src/db/migrate.ts`). In development, run `npm run db:migrate`. Do not use `drizzle-kit push` on a shared database, because later migrations would then conflict with it.
+
+**Keep migrations backward compatible:** the previous version keeps serving traffic while the new one migrates, and stays live if the deploy fails. Add columns and tables first, and remove old ones only in a later release.
+
 ### Entity-Relationship Overview
 
 ```
@@ -407,7 +413,7 @@ All endpoints are served from `server.ts`. Protected routes require `Authorizati
 | Variable | Required | Description |
 | --- | --- | --- |
 | `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD` | Yes | PostgreSQL / Cloud SQL runtime connection credentials |
-| `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD` | Migrations | Admin credentials for Drizzle Kit schema pushes |
+| `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD` | Optional | Account used for database migrations. It must own the tables. If unset, migrations run as `SQL_USER`, which then must own the tables and be allowed to create schemas |
 | `APP_URL` | Recommended | Public base URL used when generating invitation links (`https://...`); server warns in production if unset |
 | `SESSION_SECRET` | Recommended | Random secret (`>=32` chars) for signing HMAC-SHA256 password session tokens; server warns in production and falls back to an ephemeral per-instance secret if unset |
 | `BOOTSTRAP_ADMIN_EMAIL` | Optional | Verified Google email granted initial global Admin privileges on first bootstrap (replaces any hardcoded email) |
@@ -417,7 +423,7 @@ All endpoints are served from `server.ts`. Protected routes require `Authorizati
 ### Docker & GitHub Actions Auto-Deploy
 
 - **`Dockerfile`**: Multi-stage `node:22-slim` container — Stage 1 builds the code-split Vite bundle (`dist/`); Stage 2 installs production dependencies (`npm ci --omit=dev`), runs as non-root `USER node`, exposes port `8080`, configures a native Node `fetch` `HEALTHCHECK` against `/healthz`, and boots `npm start` (`node server.ts`) with graceful `SIGTERM`/`SIGINT` shutdown draining HTTP & PostgreSQL pool connections.
-- **`.github/workflows/deploy.yml`**: Triggered on every push to `main` (and manual `workflow_dispatch`). Runs `npm ci`, `npm run lint` (`tsc --noEmit`), `npm test` (Vitest), `npm run build`, authenticates via `GCP_SA_KEY`, and deploys from source (`source: .`) to Google Cloud Run using repository variables `GCP_PROJECT_ID`, `CLOUD_RUN_SERVICE`, and `CLOUD_RUN_REGION` (preserving existing Cloud Run env vars and Cloud SQL connections).
+- **`.github/workflows/deploy.yml`**: Triggered on every pull request, push to `main`, and manual `workflow_dispatch`. The `test` job runs `npm ci`, `npm run lint` (`tsc --noEmit`), the migration check, migrations and `npm test` (Vitest) against a PostgreSQL 16 service, and `npm run build`. On `main`, the `deploy` job then authenticates via `GCP_SA_KEY`, and deploys from source (`source: .`) to Google Cloud Run using repository variables `GCP_PROJECT_ID`, `CLOUD_RUN_SERVICE`, and `CLOUD_RUN_REGION` (preserving existing Cloud Run env vars and Cloud SQL connections).
 
 ---
 
@@ -426,6 +432,7 @@ All endpoints are served from `server.ts`. Protected routes require `Authorizati
 - `server.ts` — Express server entry point, security/compression/rate-limit middleware, `/healthz`, all REST API routes, centralized error handler, static SPA caching (`immutable` on `/assets`) / Vite dev middleware, and graceful shutdown.
 - `src/server/schemas.ts` — Zod validation schemas (including strict ISO 8601 date validation, inspection date bounds, and paginated `logsQuerySchema`) and `validateBody` middleware.
 - `src/db/schema.ts` — Drizzle PostgreSQL table definitions, relations, `token_version`, and composite/secondary/expression indexes (including `maintenance_logs_station_equipment_date_idx`).
+- `src/db/migrate.ts` & `src/db/migrations/` — Versioned SQL migrations and the runner used at production startup and by `npm run db:migrate`.
 - `src/db/index.ts` — Exported PostgreSQL connection pool and Drizzle client.
 - `src/db/repository.ts` — Transactional business logic, auth user CRUD, password rotation, RBAC invariants, station isolation, location prefix backfill, cursor-paginated log queries (`getStationLogsPage`), and set-based batched SQL writes (`performStationBulkCheck`, `upsertModel` interval sync).
 - `src/middleware/auth.ts` — Dual Bearer token verification (`fg1.*` HMAC w/ `tokenVersion` check & verified-email Firebase ID token) + RBAC middleware guards.

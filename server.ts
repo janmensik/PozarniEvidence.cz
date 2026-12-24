@@ -7,6 +7,7 @@ import helmet from 'helmet';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { pool } from './src/db/index.ts';
+import { runMigrations } from './src/db/migrate.ts';
 import {
   requireAdmin,
   requireAuth,
@@ -142,6 +143,12 @@ function resolveServerPort(): number {
 }
 
 async function startServer() {
+  // In production, bring the schema up to date before accepting traffic. If this fails, the process
+  // exits, so Cloud Run rejects the new revision and keeps serving the previous one.
+  if (process.env.NODE_ENV === 'production') {
+    await runMigrations();
+  }
+
   const app = express();
   const PORT = resolveServerPort();
 

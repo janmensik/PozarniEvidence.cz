@@ -23,7 +23,7 @@ if (!password) {
 
 export default defineConfig({
   schema: './src/db/schema.ts',
-  out: './drizzle',
+  out: './src/db/migrations',
   dialect: 'postgresql',
   schemaFilter: ['public'],
   dbCredentials: {
