@@ -1,9 +1,10 @@
 import crypto from 'crypto';
 import { addDays, parseISO } from 'date-fns';
-import { and, asc, count, desc, eq, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, getTableColumns, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import { isValidIsoDateString } from '../server/schemas.ts';
 import {
+  ARCHIVED_EQUIPMENT_STATUS,
   equipment,
   equipmentCategories,
   globalModels,
@@ -37,6 +38,7 @@ import type {
   InvitePreview,
   MaintenanceLog,
   PeriodicalCheckTask,
+  RecipientInvitation,
   StationAssignableRole,
   StationInvitation,
   StationLocation,
@@ -54,6 +56,8 @@ import {
 } from '../utils.ts';
 
 export const DEFAULT_STATION_ID = 'station-01';
+/** Matches equipment still in the inventory (archived items keep their row and history). */
+const isActiveEquipment = ne(equipment.status, ARCHIVED_EQUIPMENT_STATUS);
 const VALID_ROLES: UserRole[] = ['admin', 'manager', 'specialist', 'user'];
 const VALID_STATION_ROLES: StationAssignableRole[] = ['manager', 'specialist', 'user'];
 
@@ -344,7 +348,7 @@ function mapEquipmentRow(
     maintenanceFrequency: row.maintenanceFrequency,
     locationId: row.locationId ?? null,
     location: resolvedLocation,
-    status: row.status,
+    status: row.status as Equipment['status'],
     notes: row.notes ?? '',
     customChecks: Array.isArray(row.customChecks) ? row.customChecks : null,
     createdAt: row.createdAt.toISOString(),
@@ -364,6 +368,22 @@ function mapLogRow(row: typeof maintenanceLogs.$inferSelect): MaintenanceLog {
     notes: row.notes ?? '',
     statusAfter: row.statusAfter,
     completedTasks: Array.isArray(row.completedTasks) ? row.completedTasks : [],
+  };
+}
+
+const logWithEquipmentColumns = {
+  ...getTableColumns(maintenanceLogs),
+  equipmentName: equipment.name,
+  equipmentStatus: equipment.status,
+};
+
+function mapLogWithEquipmentRow(
+  row: typeof maintenanceLogs.$inferSelect & { equipmentName: string; equipmentStatus: string }
+): MaintenanceLog {
+  return {
+    ...mapLogRow(row),
+    equipmentName: row.equipmentName,
+    equipmentArchived: row.equipmentStatus === ARCHIVED_EQUIPMENT_STATUS,
   };
 }
 
@@ -390,7 +410,8 @@ let seeded = false;
 
 /**
  * Lazily seeds the default station, global JSDH/CAS 30R categories, built-in models,
- * and starter equipment/logs ONLY if the database is empty. Never executes at module load.
+ * and starter equipment/logs ONLY if the database is empty. Starter equipment is added only together
+ * with the newly created default station, never to an existing one. Never executes at module load.
  */
 export async function ensureAppSeeded(): Promise<void> {
   if (seeded) return;
@@ -398,7 +419,7 @@ export async function ensureAppSeeded(): Promise<void> {
 
   seedPromise = (async () => {
     try {
-      await db
+      const createdDefaultStation = await db
         .insert(stations)
         .values({
           id: DEFAULT_STATION_ID,
@@ -409,7 +430,8 @@ export async function ensureAppSeeded(): Promise<void> {
           onboardingCompleted: true,
           locations: DEFAULT_STATION_LOCATIONS.map((l) => l.name),
         })
-        .onConflictDoNothing({ target: stations.id });
+        .onConflictDoNothing({ target: stations.id })
+        .returning({ id: stations.id });
 
       const [{ value: categoryCount }] = await db
         .select({ value: count() })
@@ -453,12 +475,7 @@ export async function ensureAppSeeded(): Promise<void> {
         }
       }
 
-      const [{ value: equipmentCount }] = await db
-        .select({ value: count() })
-        .from(equipment)
-        .where(eq(equipment.stationId, DEFAULT_STATION_ID));
-
-      if (equipmentCount === 0) {
+      if (createdDefaultStation.length > 0) {
         const initialEquipment = createInitialEquipment();
         for (const item of initialEquipment) {
           await db
@@ -605,7 +622,9 @@ async function ensureStationLocationsSynced(
   const unlinkedEquipment = await db
     .select()
     .from(equipment)
-    .where(and(eq(equipment.stationId, stationId), isNull(equipment.locationId)));
+    .where(
+      and(eq(equipment.stationId, stationId), isNull(equipment.locationId), isActiveEquipment)
+    );
 
   if (unlinkedEquipment.length > 0) {
     const byName = new Map(rows.map((r) => [r.name.trim().toLowerCase(), r]));
@@ -749,10 +768,10 @@ export async function getUserByUid(uid: string): Promise<DbUserWithStation | nul
 async function resolveInviteForNewUser(
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
   normalizedEmail: string,
-  inviteToken?: string
+  options: { inviteToken?: string; emailVerified: boolean }
 ): Promise<typeof stationInvitations.$inferSelect | null> {
   const now = new Date();
-  const cleanToken = inviteToken?.trim();
+  const cleanToken = options.inviteToken?.trim();
 
   if (cleanToken) {
     const byToken = await tx
@@ -772,6 +791,9 @@ async function resolveInviteForNewUser(
     }
     return invite;
   }
+
+  // Without the invite link, only a verified e-mail address proves who the invitation is for
+  if (!options.emailVerified) return null;
 
   // Auto-match latest pending non-expired invitation for this email
   const byEmail = await tx
@@ -829,7 +851,10 @@ export async function registerPasswordUser(params: {
 
     const createdUserRow = await db.transaction(async (tx) => {
       const now = new Date();
-      const matchedInvite = await resolveInviteForNewUser(tx, normalizedEmail, params.inviteToken);
+      const matchedInvite = await resolveInviteForNewUser(tx, normalizedEmail, {
+        inviteToken: params.inviteToken,
+        emailVerified: false,
+      });
 
       let targetStationId: string;
       let assignedRole: UserRole;
@@ -1062,7 +1087,7 @@ export async function getOrCreateGoogleUser(params: {
           const matchedInvite = await resolveInviteForNewUser(
             tx,
             normalizedEmail,
-            params.inviteToken
+            { inviteToken: params.inviteToken, emailVerified: true }
           );
           if (matchedInvite) {
             targetStationId = matchedInvite.stationId;
@@ -1221,20 +1246,11 @@ export async function updateUserAndStationSettings(
       throw new DomainError('Musí zůstat nastaveno alespoň jedno umístění jednotky.', 400);
     }
     const cleanUserName = payload.userName.trim().slice(0, 120) || dbUser.name;
-    const cleanUserEmail = payload.userEmail.trim() || dbUser.email;
-    if (!isValidEmail(cleanUserEmail)) {
-      throw new DomainError('Zadejte platnou e-mailovou adresu.', 400);
-    }
-
-    if (cleanUserEmail.toLowerCase() !== dbUser.email.toLowerCase()) {
-      const collision = await db
-        .select({ uid: users.uid })
-        .from(users)
-        .where(sql`lower(${users.email}) = ${cleanUserEmail.toLowerCase()}`)
-        .limit(1);
-      if (collision[0] && collision[0].uid !== dbUser.uid) {
-        throw new DomainError('Tento e-mail již používá jiný účet.', 409);
-      }
+    // The e-mail identifies the account for sign-in and invitations, so it cannot be changed
+    // without verifying ownership of the new address.
+    const requestedEmail = payload.userEmail.trim().toLowerCase();
+    if (requestedEmail && requestedEmail !== dbUser.email.toLowerCase()) {
+      throw new DomainError('E-mail účtu nelze změnit.', 400);
     }
 
     await db.transaction(async (tx) => {
@@ -1259,7 +1275,13 @@ export async function updateUserAndStationSettings(
         const [{ value: assignedCount }] = await tx
           .select({ value: count() })
           .from(equipment)
-          .where(and(eq(equipment.stationId, stationId), eq(equipment.locationId, existing.id)));
+          .where(
+            and(
+              eq(equipment.stationId, stationId),
+              eq(equipment.locationId, existing.id),
+              isActiveEquipment
+            )
+          );
 
         if (assignedCount > 0) {
           throw new DomainError(
@@ -1335,7 +1357,6 @@ export async function updateUserAndStationSettings(
         .update(users)
         .set({
           name: cleanUserName,
-          email: cleanUserEmail,
           updatedAt: now,
         })
         .where(eq(users.uid, dbUser.uid));
@@ -1400,7 +1421,10 @@ export async function getStationInvitations(stationId: string): Promise<StationI
   }
 }
 
-export async function getPendingInvitationsForEmail(email: string): Promise<StationInvitation[]> {
+export async function getPendingInvitationsForEmail(
+  email: string,
+  emailVerified: boolean
+): Promise<RecipientInvitation[]> {
   try {
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail) return [];
@@ -1423,7 +1447,10 @@ export async function getPendingInvitationsForEmail(email: string): Promise<Stat
 
     return rows
       .filter((r) => r.invitation.expiresAt > now)
-      .map((r) => mapInvitationRow(r.invitation, r.stationName));
+      .map((r) => {
+        const invitation = mapInvitationRow(r.invitation, r.stationName);
+        return { ...invitation, token: emailVerified ? invitation.token : null };
+      });
   } catch (error) {
     console.error('Database query failed (getPendingInvitationsForEmail):', error);
     throw new Error('Database query failed. Please try again later.', { cause: error });
@@ -1508,8 +1535,13 @@ export async function inviteOrConnectUserToStation(
       throw new DomainError('Tento uživatel je již připojen k Vaší jednotce.', 409);
     }
 
-    // If user exists and is currently disconnected (stationId === null), connect immediately
-    if (existingUser && existingUser.stationId === null) {
+    // Connect a disconnected user immediately, but only if Google verified their e-mail.
+    // Password accounts have to prove they own the address by opening the invite link.
+    if (
+      existingUser &&
+      existingUser.stationId === null &&
+      existingUser.authProvider === 'google'
+    ) {
       const nextRole: UserRole = existingUser.role === 'admin' ? 'admin' : params.role;
       const updated = await db.transaction(async (tx) => {
         const now = new Date();
@@ -1858,7 +1890,7 @@ export async function adminListAllStations(): Promise<StationSummary[]> {
     const [stationRows, userRows, eqRows] = await Promise.all([
       db.select().from(stations).orderBy(asc(stations.name)),
       db.select({ stationId: users.stationId }).from(users),
-      db.select({ stationId: equipment.stationId }).from(equipment),
+      db.select({ stationId: equipment.stationId }).from(equipment).where(isActiveEquipment),
     ]);
 
     const memberCounts = new Map<string, number>();
@@ -2185,7 +2217,13 @@ export async function upsertModel(
         const stationUnits = await tx
           .select()
           .from(equipment)
-          .where(and(eq(equipment.stationId, stationId), eq(equipment.modelId, model.id)));
+          .where(
+            and(
+              eq(equipment.stationId, stationId),
+              eq(equipment.modelId, model.id),
+              isActiveEquipment
+            )
+          );
 
         if (stationUnits.length > 0) {
           const unitUpdates = stationUnits.map((unit) => {
@@ -2201,7 +2239,7 @@ export async function upsertModel(
                 nextCheckDate: nextCheck.toISOString(),
                 maintenanceFrequency: interval,
                 location: unit.location,
-                status: unit.status,
+                status: unit.status as Equipment['status'],
                 notes: unit.notes,
                 createdAt: unit.createdAt.toISOString(),
               },
@@ -2248,7 +2286,7 @@ export async function deleteModelById(modelId: string): Promise<void> {
 
     if (usageCount > 0) {
       throw new DomainError(
-        'Tento model nelze odstranit, protože je přiřazen položkám v inventáři.',
+        'Tento model nelze odstranit, protože je přiřazen položkám v inventáři nebo vyřazeným položkám.',
         409
       );
     }
@@ -2303,7 +2341,7 @@ export async function getStationInventory(
       db
         .select()
         .from(equipment)
-        .where(eq(equipment.stationId, stationId))
+        .where(and(eq(equipment.stationId, stationId), isActiveEquipment))
         .orderBy(desc(equipment.createdAt)),
     ]);
 
@@ -2331,6 +2369,12 @@ export async function upsertStationEquipment(
 
     if (existing[0] && existing[0].stationId !== stationId) {
       throw new DomainError('Toto ID nelze použít — vygenerujte prosím jiné.', 409);
+    }
+    if (existing[0]?.status === ARCHIVED_EQUIPMENT_STATUS) {
+      throw new DomainError(
+        'Toto ID patří vyřazené položce s uloženou historií — vygenerujte prosím jiné.',
+        409
+      );
     }
 
     // Enforce structured 6-char code rules for newly created equipment (preserve legacy codes on edit)
@@ -2447,7 +2491,13 @@ export async function renameStationEquipment(
       const existingOld = await tx
         .select()
         .from(equipment)
-        .where(and(eq(equipment.id, cleanOldId), eq(equipment.stationId, stationId)))
+        .where(
+          and(
+            eq(equipment.id, cleanOldId),
+            eq(equipment.stationId, stationId),
+            isActiveEquipment
+          )
+        )
         .limit(1);
 
       if (!existingOld[0]) {
@@ -2530,13 +2580,15 @@ export async function renameStationEquipment(
   }
 }
 
-export async function deleteStationEquipment(stationId: string, id: string): Promise<void> {
+/** Removes an item from the inventory while keeping its row and full inspection history. */
+export async function archiveStationEquipment(stationId: string, id: string): Promise<void> {
   try {
     await db
-      .delete(equipment)
+      .update(equipment)
+      .set({ status: ARCHIVED_EQUIPMENT_STATUS, updatedAt: new Date() })
       .where(and(eq(equipment.id, id.trim().toUpperCase()), eq(equipment.stationId, stationId)));
   } catch (error) {
-    console.error('Database query failed (deleteStationEquipment):', error);
+    console.error('Database query failed (archiveStationEquipment):', error);
     throw new Error('Database query failed. Please try again later.', { cause: error });
   }
 }
@@ -2550,13 +2602,14 @@ export async function getRecentStationLogs(
   try {
     const safeLimit = Math.max(1, Math.min(50, Math.round(limit)));
     const rows = await db
-      .select()
+      .select(logWithEquipmentColumns)
       .from(maintenanceLogs)
+      .innerJoin(equipment, eq(maintenanceLogs.equipmentId, equipment.id))
       .where(eq(maintenanceLogs.stationId, stationId))
       .orderBy(desc(maintenanceLogs.checkDate), desc(maintenanceLogs.id))
       .limit(safeLimit);
 
-    return rows.map(mapLogRow);
+    return rows.map(mapLogWithEquipmentRow);
   } catch (error) {
     console.error('Database query failed (getRecentStationLogs):', error);
     throw new Error('Database query failed. Please try again later.', { cause: error });
@@ -2614,8 +2667,9 @@ export async function getStationLogsPage(
     const [totalRows, pageRows] = await Promise.all([
       db.select({ value: count() }).from(maintenanceLogs).where(baseWhere),
       db
-        .select()
+        .select(logWithEquipmentColumns)
         .from(maintenanceLogs)
+        .innerJoin(equipment, eq(maintenanceLogs.equipmentId, equipment.id))
         .where(and(...pageConditions))
         .orderBy(desc(maintenanceLogs.checkDate), desc(maintenanceLogs.id))
         .limit(safeLimit + 1),
@@ -2628,7 +2682,7 @@ export async function getStationLogsPage(
       hasMore && lastRow ? encodeLogCursor(lastRow.checkDate, lastRow.id) : null;
 
     return {
-      items: slicedRows.map(mapLogRow),
+      items: slicedRows.map(mapLogWithEquipmentRow),
       nextCursor,
       hasMore,
       totalCount: Number(totalRows[0]?.value ?? 0),
@@ -2652,7 +2706,13 @@ export async function createMaintenanceLog(
     const ownedItem = await db
       .select({ id: equipment.id })
       .from(equipment)
-      .where(and(eq(equipment.id, cleanEquipmentId), eq(equipment.stationId, stationId)))
+      .where(
+        and(
+          eq(equipment.id, cleanEquipmentId),
+          eq(equipment.stationId, stationId),
+          isActiveEquipment
+        )
+      )
       .limit(1);
 
     if (!ownedItem[0]) {
@@ -2709,7 +2769,13 @@ export async function recordIndividualEquipmentCheck(
       const rows = await tx
         .select()
         .from(equipment)
-        .where(and(eq(equipment.id, cleanEquipmentId), eq(equipment.stationId, stationId)))
+        .where(
+          and(
+            eq(equipment.id, cleanEquipmentId),
+            eq(equipment.stationId, stationId),
+            isActiveEquipment
+          )
+        )
         .limit(1);
 
       const item = rows[0];
@@ -2809,7 +2875,13 @@ export async function performStationBulkCheck(
       const targets = await tx
         .select()
         .from(equipment)
-        .where(and(eq(equipment.stationId, stationId), inArray(equipment.id, uniqueIds)));
+        .where(
+          and(
+            eq(equipment.stationId, stationId),
+            inArray(equipment.id, uniqueIds),
+            isActiveEquipment
+          )
+        );
 
       if (targets.length === 0) {
         return { updatedCount: 0, updatedItems: [], createdLogs: [] };

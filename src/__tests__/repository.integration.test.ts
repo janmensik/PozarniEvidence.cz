@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import { db, pool } from '../db/index.ts';
 import {
+  equipment,
   equipmentCategories,
   globalModels,
   maintenanceLogs,
@@ -11,14 +12,23 @@ import {
   users,
 } from '../db/schema.ts';
 import {
+  acceptStationInvitation,
+  archiveStationEquipment,
+  DEFAULT_STATION_ID,
   createMaintenanceLog,
-  deleteStationEquipment,
+  ensureAppSeeded,
+  getOrCreateGoogleUser,
+  getPendingInvitationsForEmail,
   getRecentStationLogs,
   getStationInventory,
   getStationLogsPage,
   performStationBulkCheck,
+  getUserByUid,
+  inviteOrConnectUserToStation,
   recordIndividualEquipmentCheck,
+  registerPasswordUser,
   renameStationEquipment,
+  updateUserAndStationSettings,
   upsertModel,
   upsertStationEquipment,
 } from '../db/repository.ts';
@@ -56,6 +66,7 @@ describe.skipIf(!hasDbConfig)('PostgreSQL repository integration tests', () => {
   const renamedA2Id = randBase('CN');
 
   const createdStationIds = [stationA, stationB];
+  const createdUserUids = [testUserUid];
 
   beforeAll(async () => {
     const now = new Date();
@@ -142,7 +153,7 @@ describe.skipIf(!hasDbConfig)('PostgreSQL repository integration tests', () => {
   afterAll(async () => {
     try {
       await db.delete(stations).where(inArray(stations.id, createdStationIds));
-      await db.delete(users).where(eq(users.uid, testUserUid));
+      await db.delete(users).where(inArray(users.uid, createdUserUids));
       await db.delete(globalModels).where(eq(globalModels.id, modelId));
       await db.delete(equipmentCategories).where(eq(equipmentCategories.id, categoryId));
     } finally {
@@ -393,8 +404,8 @@ describe.skipIf(!hasDbConfig)('PostgreSQL repository integration tests', () => {
       renameStationEquipment(stationB, 3, eqA2Id, { ...a2, id: renamedA2Id })
     ).rejects.toMatchObject({ statusCode: 404 });
 
-    // Cross-tenant delete from stationB must not delete stationA's item
-    await deleteStationEquipment(stationB, eqA2Id);
+    // Cross-tenant archive from stationB must not remove stationA's item
+    await archiveStationEquipment(stationB, eqA2Id);
     const stillExists = (await getStationInventory(stationA, 3)).some((i) => i.id === eqA2Id);
     expect(stillExists).toBe(true);
 
@@ -410,5 +421,122 @@ describe.skipIf(!hasDbConfig)('PostgreSQL repository integration tests', () => {
     const newLogs = await getStationLogsPage(stationA, { equipmentId: renamedA2Id, limit: 50 });
     expect(oldLogs.totalCount).toBe(0);
     expect(newLogs.totalCount).toBeGreaterThanOrEqual(6); // 5 seeded + 1 bulk check
+  });
+
+  it('archives equipment without losing its inspection history', async () => {
+    const before = await getStationLogsPage(stationA, { equipmentId: eqA1Id });
+    const item = (await getStationInventory(stationA, 3)).find((i) => i.id === eqA1Id)!;
+    expect(before.totalCount).toBeGreaterThan(0);
+
+    await archiveStationEquipment(stationA, eqA1Id);
+
+    expect((await getStationInventory(stationA, 3)).some((i) => i.id === eqA1Id)).toBe(false);
+    const after = await getStationLogsPage(stationA, { equipmentId: eqA1Id });
+    expect(after.totalCount).toBe(before.totalCount);
+    expect(after.items[0]).toMatchObject({ equipmentName: item.name, equipmentArchived: true });
+
+    // An archived item accepts no new checks and its code cannot be taken over
+    const check = { performedBy: 'Člen', notes: '', statusAfter: 'Good' as const, completedTasks: [] };
+    await expect(
+      recordIndividualEquipmentCheck(stationA, testUserUid, 3, eqA1Id, check)
+    ).rejects.toMatchObject({ statusCode: 404 });
+    expect(
+      (await performStationBulkCheck(stationA, testUserUid, 3, [eqA1Id], check)).updatedCount
+    ).toBe(0);
+    await expect(upsertStationEquipment(stationA, 3, item)).rejects.toMatchObject({
+      statusCode: 409,
+    });
+  });
+
+  describe('invitations require proof of e-mail ownership', () => {
+    const invite = async (email: string) => {
+      const manager = (await getUserByUid(testUserUid))!;
+      const result = await inviteOrConnectUserToStation(manager, { email, role: 'manager' });
+      if (result.mode !== 'invited') throw new Error('Expected an invitation');
+      return result.invitation;
+    };
+    const register = async (email: string, inviteToken?: string) => {
+      const user = await registerPasswordUser({
+        name: 'Pozvaný',
+        email,
+        password: 'dlouhe-heslo-123',
+        inviteToken,
+      });
+      createdUserUids.push(user.uid);
+      if (user.stationId !== stationA) createdStationIds.push(user.stationId!);
+      return user;
+    };
+
+    it('joins a password registration only through the invite link', async () => {
+      const email = `invited-${suffix}@fireguard.test`;
+      const invitation = await invite(email);
+
+      const withoutLink = await register(email);
+      expect(withoutLink.stationId).not.toBe(stationA);
+
+      const [pending] = await getPendingInvitationsForEmail(email, false);
+      expect(pending.id).toBe(invitation.id);
+      expect(pending.token).toBeNull();
+
+      const joined = await acceptStationInvitation(withoutLink, invitation.token);
+      expect(joined).toMatchObject({ stationId: stationA, role: 'manager' });
+
+      const linkEmail = `link-${suffix}@fireguard.test`;
+      const withLink = await register(linkEmail, (await invite(linkEmail)).token);
+      expect(withLink).toMatchObject({ stationId: stationA, role: 'manager' });
+    });
+
+    it('matches a verified Google account without the link', async () => {
+      const email = `google-${suffix}@fireguard.test`;
+      await invite(email);
+      const user = await getOrCreateGoogleUser({
+        uid: `google-${suffix}`,
+        email,
+        emailVerified: true,
+      });
+      createdUserUids.push(user.uid);
+      expect(user).toMatchObject({ stationId: stationA, role: 'manager' });
+    });
+
+    it('invites a disconnected password account instead of connecting it', async () => {
+      const email = `disconnected-${suffix}@fireguard.test`;
+      const user = await register(email);
+      await db.update(users).set({ stationId: null }).where(eq(users.uid, user.uid));
+      await invite(email);
+      expect((await getUserByUid(user.uid))?.stationId).toBeNull();
+    });
+
+    it('does not let a user change the account e-mail', async () => {
+      const user = (await getUserByUid(testUserUid))!;
+      await expect(
+        updateUserAndStationSettings(user, {
+          userName: user.name,
+          userEmail: `other-${suffix}@fireguard.test`,
+          stationSettings: {
+            stationName: 'X',
+            stationCode: '',
+            stationAddress: '',
+            warningDaysBeforeDue: 3,
+            onboardingCompleted: true,
+            locations: user.locations,
+          },
+        })
+      ).rejects.toMatchObject({ statusCode: 400 });
+      expect((await getUserByUid(testUserUid))?.email).toBe(user.email);
+    });
+  });
+
+  it('does not re-add demo equipment to an emptied default station', async () => {
+    const stationItems = () =>
+      db.select().from(equipment).where(eq(equipment.stationId, DEFAULT_STATION_ID));
+    // Only touch the default station if this database does not already have one
+    const [existing] = await db.select().from(stations).where(eq(stations.id, DEFAULT_STATION_ID));
+    if (!existing) {
+      createdStationIds.push(DEFAULT_STATION_ID);
+      await db.insert(stations).values({ id: DEFAULT_STATION_ID, name: 'Výchozí jednotka' });
+    }
+    const before = await stationItems();
+    await ensureAppSeeded();
+    expect(await stationItems()).toHaveLength(before.length);
   });
 });

@@ -63,6 +63,12 @@ export interface StationInvitation {
   createdAt: string;
 }
 
+/**
+ * Invitation as shown to its recipient. The token is only included when the server has proof
+ * that the signed-in account owns the invited e-mail; otherwise the invite link is required.
+ */
+export type RecipientInvitation = Omit<StationInvitation, 'token'> & { token: string | null };
+
 export interface InvitePreview {
   valid: boolean;
   stationName?: string;
@@ -164,6 +170,9 @@ export interface EquipmentFormData {
 export interface MaintenanceLog {
   id: string;
   equipmentId: string;
+  /** Included by history reads so entries of archived items keep their name */
+  equipmentName?: string;
+  equipmentArchived?: boolean;
   checkDate: string;
   performedBy: string;
   notes: string;

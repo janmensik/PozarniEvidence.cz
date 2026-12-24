@@ -156,7 +156,7 @@ const MaintenanceHistory: React.FC<MaintenanceHistoryProps> = ({
         log.performedBy.toLowerCase().includes(q) ||
         log.notes.toLowerCase().includes(q) ||
         log.equipmentId.toLowerCase().includes(q) ||
-        (item?.name.toLowerCase().includes(q) ?? false) ||
+        ((item?.name ?? log.equipmentName)?.toLowerCase().includes(q) ?? false) ||
         (item?.inventoryNumber?.toLowerCase().includes(q) ?? false) ||
         (item?.serialNumber?.toLowerCase().includes(q) ?? false) ||
         (model?.name.toLowerCase().includes(q) ?? false)
@@ -448,10 +448,11 @@ const MaintenanceHistory: React.FC<MaintenanceHistoryProps> = ({
                             <span className="font-mono text-xs font-semibold text-slate-600">
                               {log.equipmentId}
                             </span>
-                            {linkedItem && (
-                              <span className="text-sm font-semibold text-slate-900">
-                                {linkedItem.name}
-                              </span>
+                            <span className="text-sm font-semibold text-slate-900">
+                              {linkedItem?.name ?? log.equipmentName}
+                            </span>
+                            {log.equipmentArchived && (
+                              <span className="text-xs text-slate-500">(vyřazeno)</span>
                             )}
                           </>
                         )}
