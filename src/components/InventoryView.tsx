@@ -54,7 +54,6 @@ interface InventoryViewProps {
   onSortByChange: (value: SortOption) => void;
   selectedIdSet: Set<string>;
   selectedInventoryItems: Equipment[];
-  selectedIntervals: number[];
   canBulkCheck: boolean;
   allFilteredSelected: boolean;
   someFilteredSelected: boolean;
@@ -89,7 +88,6 @@ const InventoryView: React.FC<InventoryViewProps> = ({
   onSortByChange,
   selectedIdSet,
   selectedInventoryItems,
-  selectedIntervals,
   canBulkCheck,
   allFilteredSelected,
   someFilteredSelected,
@@ -224,24 +222,13 @@ const InventoryView: React.FC<InventoryViewProps> = ({
                     ? 'položky'
                     : 'položek'}
               </span>
-              {canBulkCheck && (
-                <>
-                  <span className="text-slate-300" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="text-xs font-medium text-emerald-700 tabular-nums">
-                    Společný interval {formatIntervalDays(selectedIntervals[0])}
-                  </span>
-                </>
-              )}
             </div>
             {!canBulkCheck && (
               <div className="mt-1 flex items-start gap-1.5 text-xs text-amber-700">
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>
-                  Vybrané položky mají různé intervaly (
-                  {selectedIntervals.map((d) => formatIntervalDays(d)).join(', ')}) — pro hromadnou
-                  kontrolu vyberte kusy se stejným intervalem.
+                  Vybrané položky nemají žádný společný úkon. Pro hromadnou kontrolu vyberte
+                  kusy se stejným úkonem.
                 </span>
               </div>
             )}

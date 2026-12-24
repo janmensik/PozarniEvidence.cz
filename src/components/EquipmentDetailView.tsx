@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  CalendarClock,
   CheckCircle2,
   ClipboardCheck,
   History,
@@ -13,7 +12,6 @@ import {
   OctagonAlert,
   Pencil,
   QrCode,
-  UserCheck,
   Wrench,
 } from 'lucide-react';
 import {
@@ -28,13 +26,14 @@ import {
 import {
   formatCzechDate,
   formatIntervalDays,
-  formatTaskPrimaryInterval,
   getLegacyTypeLabel,
   getStatusLabel,
   getStatusTextClass,
 } from '../utils';
 import CheckForm from './CheckForm';
 import EquipmentForm from './EquipmentForm';
+import TaskScheduleTable from './TaskScheduleTable';
+import { getMostUrgentTask, getTaskSchedule } from '../taskSchedule';
 import { lazyWithRetry } from '../lib/lazyWithRetry';
 
 const MaintenanceHistory = lazyWithRetry(() => import('./MaintenanceHistory'));
@@ -65,7 +64,9 @@ interface EquipmentDetailViewProps {
   canManageLocations: boolean;
   canEditEquipment: boolean;
   canChangeCode: boolean;
+  warningDaysBeforeDue: number;
   onPerformCheck: (log: CheckFormData) => Promise<void> | void;
+  onSetTaskDate: (taskId: string, lastDoneAt: string) => Promise<boolean>;
   onUpdateEquipment: (data: EquipmentFormData) => Promise<void> | void;
   onDeleteEquipment: (item: Equipment) => void;
   onDuplicateEquipment: (item: Equipment) => void;
@@ -179,6 +180,15 @@ function getMissingCheckState(equipment: Equipment): {
       ctaLabel: 'Zapsat první kontrolu',
     };
   }
+  if (equipment.status === 'Needs Check' && !equipment.nextCheckDate) {
+    return {
+      isMissing: true,
+      severity: 'warning',
+      headline: 'Termíny úkonů nejsou známé',
+      detail: 'Zapište kontrolu nebo zadejte, kdy byly jednotlivé úkony naposledy provedeny.',
+      ctaLabel: 'Provést kontrolu',
+    };
+  }
   if (equipment.status === 'Needs Check') {
     const countdown = getDaysCountdown(equipment.nextCheckDate);
     return {
@@ -223,7 +233,9 @@ const EquipmentDetailView: React.FC<EquipmentDetailViewProps> = ({
   canManageLocations,
   canEditEquipment,
   canChangeCode,
+  warningDaysBeforeDue,
   onPerformCheck,
+  onSetTaskDate,
   onUpdateEquipment,
   onDeleteEquipment,
   onDuplicateEquipment,
@@ -234,15 +246,18 @@ const EquipmentDetailView: React.FC<EquipmentDetailViewProps> = ({
   const model = modelMap[equipment.modelId];
   const categoryName = category?.name ?? getLegacyTypeLabel(equipment.type);
 
-  const tasks = useMemo(
+  const schedule = useMemo(
     () =>
-      Array.isArray(equipment.customChecks)
-        ? equipment.customChecks
-        : model?.periodicalChecks ?? category?.defaultTasks ?? [],
-    [equipment.customChecks, model, category]
+      getTaskSchedule(
+        equipment,
+        model?.periodicalChecks ?? category?.defaultTasks,
+        warningDaysBeforeDue
+      ),
+    [equipment, model, category, warningDaysBeforeDue]
   );
+  const mostUrgent = getMostUrgentTask(schedule);
+  const unknownCount = schedule.filter((entry) => entry.state === 'unknown').length;
 
-  const hasCustomChecks = Array.isArray(equipment.customChecks);
   const maintenanceNotes = model?.maintenanceNotes || category?.defaultMaintenanceNotes;
   const countdown = getDaysCountdown(equipment.nextCheckDate);
   const missingCheck = getMissingCheckState(equipment);
@@ -427,8 +442,9 @@ const EquipmentDetailView: React.FC<EquipmentDetailViewProps> = ({
                 {countdown.primaryText}
               </div>
               <div className="mt-1.5 text-xs text-slate-500 tabular-nums">
-                Termín: {formatCzechDate(equipment.nextCheckDate)} · Interval{' '}
-                {formatIntervalDays(equipment.maintenanceFrequency)}
+                {mostUrgent
+                  ? `${formatCzechDate(mostUrgent.nextDueAt)} · ${mostUrgent.task.title}`
+                  : 'Zadejte, kdy byly úkony naposledy provedeny'}
               </div>
             </div>
 
@@ -450,16 +466,14 @@ const EquipmentDetailView: React.FC<EquipmentDetailViewProps> = ({
                     : !equipment.lastCheckDate
                       ? 'Chybí 1. kontrola'
                       : 'Vyžaduje pozornost'
-                  : 'Vše v termínu'}
+                  : unknownCount > 0
+                    ? 'Známé termíny v pořádku'
+                    : 'Vše v termínu'}
               </div>
               <div className="mt-1.5 text-xs text-slate-500 tabular-nums">
-                {tasks.length}{' '}
-                {tasks.length === 1
-                  ? 'předepsaný úkon'
-                  : tasks.length >= 2 && tasks.length <= 4
-                    ? 'předepsané úkony'
-                    : 'předepsaných úkonů'}
-                {hasCustomChecks ? ' (vlastní nastavení)' : ''}
+                {unknownCount > 0
+                  ? `Bez známého termínu: ${unknownCount} z ${schedule.length} úkonů`
+                  : `Předepsané úkony: ${schedule.length}`}
               </div>
             </div>
           </section>
@@ -571,51 +585,13 @@ const EquipmentDetailView: React.FC<EquipmentDetailViewProps> = ({
               </div>
             )}
 
-            {/* Prescribed checks overview */}
-            {tasks.length > 0 && (
-              <div className="border-t border-slate-100 px-6 py-5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <CalendarClock className="h-4 w-4 text-slate-400" />
-                    <h3 className="text-sm font-semibold text-slate-900">
-                      Předepsané kontroly a údržba ({tasks.length})
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onTabChange('check')}
-                    className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-red-600 hover:text-red-700"
-                  >
-                    <span>Zapsat kontrolu</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <ul className="mt-3 divide-y divide-slate-100">
-                  {tasks.map((task) => {
-                    const primaryInterval = formatTaskPrimaryInterval(task);
-                    return (
-                      <li key={task.id} className="py-2.5 first:pt-1 last:pb-0">
-                        <div className="flex flex-wrap items-baseline justify-between gap-2">
-                          <span className="text-sm font-medium text-slate-800">{task.title}</span>
-                          <span className="shrink-0 font-mono text-[11px] text-slate-500 tabular-nums">
-                            {task.kind === 'maintenance' ? 'Údržba' : 'Kontrola'}
-                            {primaryInterval ? ` · ${primaryInterval}` : ''}
-                            {task.afterEachUsage ? ' · Po použití' : ''}
-                          </span>
-                        </div>
-                        {task.performedByRole && (
-                          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
-                            <UserCheck className="h-3 w-3 shrink-0 text-slate-400" />
-                            <span>{task.performedByRole}</span>
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            )}
+            <TaskScheduleTable
+              key={equipment.id}
+              schedule={schedule}
+              canEnterDates={canEditEquipment}
+              onSetTaskDate={onSetTaskDate}
+              onOpenCheck={() => onTabChange('check')}
+            />
 
             {/* Latest inspection preview */}
             <div className="flex flex-col justify-between gap-3 border-t border-slate-100 bg-slate-50/50 px-6 py-4 sm:flex-row sm:items-center">
@@ -657,6 +633,7 @@ const EquipmentDetailView: React.FC<EquipmentDetailViewProps> = ({
             equipment={equipment}
             category={category}
             model={model}
+            warningDaysBeforeDue={warningDaysBeforeDue}
             defaultPerformer={defaultPerformer}
             embedded
             onSubmit={onPerformCheck}

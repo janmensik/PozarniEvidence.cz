@@ -7,6 +7,7 @@ import {
   ARCHIVED_EQUIPMENT_STATUS,
   equipment,
   equipmentCategories,
+  equipmentTaskSchedules,
   globalModels,
   maintenanceLogs,
   stationInvitations,
@@ -31,6 +32,8 @@ import {
   verifyPassword,
 } from '../lib/authCrypto.ts';
 import type {
+  BulkCheckFormData,
+  CheckFormData,
   CheckOutcome,
   Equipment,
   EquipmentCategory,
@@ -45,6 +48,7 @@ import type {
   StationMember,
   StationSettings,
   StationSummary,
+  TaskDate,
   User,
   UserRole,
 } from '../types.ts';
@@ -54,6 +58,12 @@ import {
   isValidPlacePrefix,
   suggestPlacePrefix,
 } from '../utils.ts';
+import {
+  getInitialTaskDates,
+  getMostUrgentTask,
+  getTaskSchedule,
+  resolveEquipmentTasks,
+} from '../taskSchedule.ts';
 
 export const DEFAULT_STATION_ID = 'station-01';
 /** Matches equipment still in the inventory (archived items keep their row and history). */
@@ -262,7 +272,7 @@ function sanitizeCustomChecks(input: unknown): PeriodicalCheckTask[] | null {
     cleaned.push({
       id:
         typeof obj.id === 'string' && obj.id.trim()
-          ? obj.id.trim().slice(0, 80)
+          ? obj.id.trim().slice(0, 100)
           : `custom-task-${Date.now()}-${i}`,
       title,
       intervalDays,
@@ -329,9 +339,14 @@ function mapModelRow(row: typeof globalModels.$inferSelect): GlobalEquipmentMode
   };
 }
 
+type EquipmentRow = typeof equipment.$inferSelect;
+type DbExecutor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 function mapEquipmentRow(
-  row: typeof equipment.$inferSelect,
+  row: EquipmentRow,
   warningDaysBeforeDue: number,
+  modelTasks: PeriodicalCheckTask[],
+  taskDates: Record<string, TaskDate>,
   locationNameById?: Map<string, string>
 ): Equipment {
   const resolvedLocation =
@@ -344,19 +359,96 @@ function mapEquipmentRow(
     categoryId: row.categoryId,
     modelId: row.modelId,
     lastCheckDate: toIsoString(row.lastCheckDate),
-    nextCheckDate: toIsoString(row.nextCheckDate),
+    nextCheckDate: null,
     maintenanceFrequency: row.maintenanceFrequency,
     locationId: row.locationId ?? null,
     location: resolvedLocation,
     status: row.status as Equipment['status'],
     notes: row.notes ?? '',
     customChecks: Array.isArray(row.customChecks) ? row.customChecks : null,
+    taskDates,
     createdAt: row.createdAt.toISOString(),
   };
+  const schedule = getTaskSchedule(base, modelTasks, warningDaysBeforeDue);
+  base.nextCheckDate = getMostUrgentTask(schedule)?.nextDueAt ?? null;
   return {
     ...base,
     status: computeEquipmentStatus(base, new Date(), warningDaysBeforeDue),
   };
+}
+
+async function loadModelTasks(
+  executor: DbExecutor,
+  rows: Pick<EquipmentRow, 'modelId'>[]
+): Promise<Map<string, PeriodicalCheckTask[]>> {
+  const modelIds = Array.from(new Set(rows.map((row) => row.modelId)));
+  if (modelIds.length === 0) return new Map();
+  const models = await executor
+    .select({ id: globalModels.id, tasks: globalModels.periodicalChecks })
+    .from(globalModels)
+    .where(inArray(globalModels.id, modelIds));
+  return new Map(models.map((model) => [model.id, model.tasks]));
+}
+
+/** Maps rows to items whose due date and status follow from the dates of their tasks. */
+async function toEquipment(
+  executor: DbExecutor,
+  rows: EquipmentRow[],
+  warningDaysBeforeDue: number,
+  locationNameById?: Map<string, string>
+): Promise<Equipment[]> {
+  if (rows.length === 0) return [];
+  const modelTasks = await loadModelTasks(executor, rows);
+  const dateRows = await executor
+    .select()
+    .from(equipmentTaskSchedules)
+    .where(
+      inArray(
+        equipmentTaskSchedules.equipmentId,
+        rows.map((row) => row.id)
+      )
+    );
+
+  const datesByItem = new Map<string, Record<string, TaskDate>>();
+  for (const row of dateRows) {
+    const dates = datesByItem.get(row.equipmentId) ?? {};
+    dates[row.taskId] = {
+      lastDoneAt: toIsoString(row.lastDoneAt),
+      startsAt: toIsoString(row.startsAt),
+      enteredBy: row.enteredBy ?? undefined,
+      enteredAt: toIsoString(row.enteredAt) ?? undefined,
+    };
+    datesByItem.set(row.equipmentId, dates);
+  }
+
+  return rows.map((row) =>
+    mapEquipmentRow(
+      row,
+      warningDaysBeforeDue,
+      modelTasks.get(row.modelId) ?? [],
+      datesByItem.get(row.id) ?? {},
+      locationNameById
+    )
+  );
+}
+
+async function insertInitialTaskDates(
+  executor: DbExecutor,
+  item: Pick<
+    Equipment,
+    'id' | 'customChecks' | 'maintenanceFrequency' | 'lastCheckDate' | 'createdAt'
+  >,
+  modelTasks: PeriodicalCheckTask[]
+): Promise<void> {
+  const values = Object.entries(getInitialTaskDates(item, modelTasks)).map(([taskId, date]) => ({
+    equipmentId: item.id,
+    taskId,
+    lastDoneAt: parseOptionalStrictIsoDate(date.lastDoneAt),
+    startsAt: parseOptionalStrictIsoDate(date.startsAt),
+  }));
+  if (values.length > 0) {
+    await executor.insert(equipmentTaskSchedules).values(values).onConflictDoNothing();
+  }
 }
 
 function mapLogRow(row: typeof maintenanceLogs.$inferSelect): MaintenanceLog {
@@ -477,8 +569,9 @@ export async function ensureAppSeeded(): Promise<void> {
 
       if (createdDefaultStation.length > 0) {
         const initialEquipment = createInitialEquipment();
+        const modelTasks = await loadModelTasks(db, initialEquipment);
         for (const item of initialEquipment) {
-          await db
+          const insertedItem = await db
             .insert(equipment)
             .values({
               id: item.id,
@@ -496,7 +589,11 @@ export async function ensureAppSeeded(): Promise<void> {
               notes: item.notes ?? '',
               createdAt: parseISO(item.createdAt),
             })
-            .onConflictDoNothing({ target: equipment.id });
+            .onConflictDoNothing({ target: equipment.id })
+            .returning({ id: equipment.id });
+          if (insertedItem.length > 0) {
+            await insertInitialTaskDates(db, item, modelTasks.get(item.modelId) ?? []);
+          }
         }
 
         const initialLogs = createInitialLogs();
@@ -2176,8 +2273,7 @@ export async function createModelFromCategoryDefaults(params: {
 export async function upsertModel(
   model: GlobalEquipmentModel,
   syncIntervalToExistingUnits: boolean,
-  stationId: string | null,
-  warningDaysBeforeDue: number
+  stationId: string | null
 ): Promise<GlobalEquipmentModel> {
   try {
     const now = new Date();
@@ -2214,9 +2310,13 @@ export async function upsertModel(
         .returning();
 
       if (syncIntervalToExistingUnits && stationId) {
-        const stationUnits = await tx
-          .select()
-          .from(equipment)
+        await tx
+          .update(equipment)
+          .set({
+            categoryId: model.categoryId,
+            maintenanceFrequency: interval,
+            updatedAt: now,
+          })
           .where(
             and(
               eq(equipment.stationId, stationId),
@@ -2224,46 +2324,6 @@ export async function upsertModel(
               isActiveEquipment
             )
           );
-
-        if (stationUnits.length > 0) {
-          const unitUpdates = stationUnits.map((unit) => {
-            const baseDate = unit.lastCheckDate ?? now;
-            const nextCheck = addDays(baseDate, interval);
-            const recomputedStatus = computeEquipmentStatus(
-              {
-                id: unit.id,
-                name: unit.name,
-                categoryId: model.categoryId,
-                modelId: unit.modelId,
-                lastCheckDate: unit.lastCheckDate ? unit.lastCheckDate.toISOString() : null,
-                nextCheckDate: nextCheck.toISOString(),
-                maintenanceFrequency: interval,
-                location: unit.location,
-                status: unit.status as Equipment['status'],
-                notes: unit.notes,
-                createdAt: unit.createdAt.toISOString(),
-              },
-              now,
-              warningDaysBeforeDue
-            );
-            return { id: unit.id, nextCheck, status: recomputedStatus };
-          });
-
-          const valueTuples = unitUpdates.map(
-            (u) => sql`(${u.id}::text, ${u.nextCheck}::timestamp, ${u.status}::text)`
-          );
-          await tx.execute(sql`
-            UPDATE equipment AS e
-            SET
-              category_id = ${model.categoryId},
-              maintenance_frequency = ${interval},
-              next_check_date = v.next_check_date,
-              status = v.status,
-              updated_at = ${now}::timestamp
-            FROM (VALUES ${sql.join(valueTuples, sql`, `)}) AS v(id, next_check_date, status)
-            WHERE e.id = v.id AND e.station_id = ${stationId}
-          `);
-        }
       }
 
       return result[0];
@@ -2346,7 +2406,7 @@ export async function getStationInventory(
     ]);
 
     const locNameMap = new Map(locRows.map((l) => [l.id, l.name]));
-    return rows.map((row) => mapEquipmentRow(row, warningDaysBeforeDue, locNameMap));
+    return await toEquipment(db, rows, warningDaysBeforeDue, locNameMap);
   } catch (error) {
     console.error('Database query failed (getStationInventory):', error);
     throw new Error('Database query failed. Please try again later.', { cause: error });
@@ -2399,7 +2459,6 @@ export async function upsertStationEquipment(
       item.locationId,
       item.location
     );
-    const computedStatus = computeEquipmentStatus(item, now, warningDaysBeforeDue);
     const freq = Math.max(1, Math.min(3650, Math.round(item.maintenanceFrequency)));
 
     const cleanInventoryNumber =
@@ -2412,55 +2471,66 @@ export async function upsertStationEquipment(
         : null;
     const cleanCustomChecks = sanitizeCustomChecks(item.customChecks);
 
-    const parsedLastCheckDate = parseOptionalStrictIsoDate(item.lastCheckDate, 'Datum poslední kontroly');
-    const parsedNextCheckDate = parseOptionalStrictIsoDate(item.nextCheckDate, 'Datum příští kontroly');
     const parsedCreatedAt = item.createdAt
       ? parseStrictIsoDate(item.createdAt, 'Datum vytvoření')
       : now;
 
-    const result = await db
-      .insert(equipment)
-      .values({
-        id: cleanId,
-        stationId,
-        name: item.name.trim(),
-        inventoryNumber: cleanInventoryNumber,
-        serialNumber: cleanSerialNumber,
-        categoryId: item.categoryId,
-        modelId: item.modelId,
-        lastCheckDate: parsedLastCheckDate,
-        nextCheckDate: parsedNextCheckDate,
-        maintenanceFrequency: freq,
-        locationId: resolvedLoc.locationId,
-        location: resolvedLoc.locationName,
-        status: computedStatus,
-        notes: item.notes ?? '',
-        customChecks: cleanCustomChecks,
-        createdAt: parsedCreatedAt,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: equipment.id,
-        set: {
+    const saved = await db.transaction(async (tx) => {
+      const result = await tx
+        .insert(equipment)
+        .values({
+          id: cleanId,
+          stationId,
           name: item.name.trim(),
           inventoryNumber: cleanInventoryNumber,
           serialNumber: cleanSerialNumber,
           categoryId: item.categoryId,
           modelId: item.modelId,
-          lastCheckDate: parsedLastCheckDate,
-          nextCheckDate: parsedNextCheckDate,
           maintenanceFrequency: freq,
           locationId: resolvedLoc.locationId,
           location: resolvedLoc.locationName,
-          status: computedStatus,
+          status: 'Needs Check',
           notes: item.notes ?? '',
           customChecks: cleanCustomChecks,
+          createdAt: parsedCreatedAt,
           updatedAt: now,
-        },
-      })
-      .returning();
+        })
+        .onConflictDoUpdate({
+          target: equipment.id,
+          set: {
+            name: item.name.trim(),
+            inventoryNumber: cleanInventoryNumber,
+            serialNumber: cleanSerialNumber,
+            categoryId: item.categoryId,
+            modelId: item.modelId,
+            maintenanceFrequency: freq,
+            locationId: resolvedLoc.locationId,
+            location: resolvedLoc.locationName,
+            notes: item.notes ?? '',
+            customChecks: cleanCustomChecks,
+            updatedAt: now,
+          },
+        })
+        .returning();
 
-    return mapEquipmentRow(result[0], warningDaysBeforeDue);
+      if (!existing[0]) {
+        const modelTasks = await loadModelTasks(tx, result);
+        await insertInitialTaskDates(
+          tx,
+          {
+            id: cleanId,
+            customChecks: cleanCustomChecks,
+            maintenanceFrequency: freq,
+            lastCheckDate: null,
+            createdAt: parsedCreatedAt.toISOString(),
+          },
+          modelTasks.get(item.modelId) ?? []
+        );
+      }
+      return toEquipment(tx, result, warningDaysBeforeDue);
+    });
+
+    return saved[0];
   } catch (error) {
     if (error instanceof DomainError) throw error;
     console.error('Database query failed (upsertStationEquipment):', error);
@@ -2483,7 +2553,6 @@ export async function renameStationEquipment(
       newItem.locationId,
       newItem.location
     );
-    const computedStatus = computeEquipmentStatus(newItem, now, warningDaysBeforeDue);
     const freq = Math.max(1, Math.min(3650, Math.round(newItem.maintenanceFrequency)));
     const cleanCustomChecks = sanitizeCustomChecks(newItem.customChecks);
 
@@ -2538,15 +2607,6 @@ export async function renameStationEquipment(
           ? newItem.serialNumber.trim().slice(0, 100)
           : null;
 
-      const parsedLastCheckDate = parseOptionalStrictIsoDate(
-        newItem.lastCheckDate,
-        'Datum poslední kontroly'
-      );
-      const parsedNextCheckDate = parseOptionalStrictIsoDate(
-        newItem.nextCheckDate,
-        'Datum příští kontroly'
-      );
-
       const result = await tx
         .update(equipment)
         .set({
@@ -2556,12 +2616,9 @@ export async function renameStationEquipment(
           serialNumber: cleanSerialNumber,
           categoryId: newItem.categoryId,
           modelId: newItem.modelId,
-          lastCheckDate: parsedLastCheckDate,
-          nextCheckDate: parsedNextCheckDate,
           maintenanceFrequency: freq,
           locationId: resolvedLoc.locationId,
           location: resolvedLoc.locationName,
-          status: computedStatus,
           notes: newItem.notes ?? '',
           customChecks: cleanCustomChecks,
           updatedAt: now,
@@ -2569,10 +2626,10 @@ export async function renameStationEquipment(
         .where(and(eq(equipment.id, cleanOldId), eq(equipment.stationId, stationId)))
         .returning();
 
-      return result[0];
+      return toEquipment(tx, result, warningDaysBeforeDue);
     });
 
-    return mapEquipmentRow(updated, warningDaysBeforeDue);
+    return updated[0];
   } catch (error) {
     if (error instanceof DomainError) throw error;
     console.error('Database query failed (renameStationEquipment):', error);
@@ -2742,102 +2799,159 @@ export async function createMaintenanceLog(
   }
 }
 
+interface CheckRecord {
+  checkDate: Date;
+  performedBy: string;
+  performedByUid: string;
+  notes: string;
+  statusAfter: CheckOutcome;
+}
+
 /**
- * Atomically records an individual check for a single equipment item and updates
- * only its check timestamps and status. Accessible to all station members (including 'user').
- * Rejects malformed or out-of-range check dates with HTTP 400 instead of substituting now.
+ * Records one check on the locked rows: writes a log for each item, moves the dates of the tasks
+ * that were done and stores the resulting status. A check older than what is already recorded
+ * goes to the history without moving any date back or changing the status.
  */
+async function recordCheck(
+  tx: DbExecutor,
+  stationId: string,
+  warningDaysBeforeDue: number,
+  rows: EquipmentRow[],
+  check: CheckRecord,
+  isDone: (task: PeriodicalCheckTask) => boolean
+): Promise<{ items: Equipment[]; logs: MaintenanceLog[] }> {
+  const modelTasks = await loadModelTasks(tx, rows);
+  const doneTasksByItem = new Map(
+    rows.map((row) => [
+      row.id,
+      resolveEquipmentTasks(row, modelTasks.get(row.modelId)).filter(isDone),
+    ])
+  );
+
+  if (check.statusAfter === 'Good') {
+    const unchecked = rows.find((row) => doneTasksByItem.get(row.id)!.length === 0);
+    if (unchecked) {
+      throw new DomainError(
+        `Pro výsledek „V pořádku“ označte alespoň jeden provedený úkon (${unchecked.name}).`,
+        400
+      );
+    }
+  }
+
+  const taskDateRows = rows.flatMap((row) =>
+    Array.from(new Set(doneTasksByItem.get(row.id)!.map((task) => task.id)), (taskId) => ({
+      equipmentId: row.id,
+      taskId,
+      lastDoneAt: check.checkDate,
+    }))
+  );
+  if (taskDateRows.length > 0) {
+    await tx
+      .insert(equipmentTaskSchedules)
+      .values(taskDateRows)
+      .onConflictDoUpdate({
+        target: [equipmentTaskSchedules.equipmentId, equipmentTaskSchedules.taskId],
+        set: { lastDoneAt: check.checkDate, enteredBy: null, enteredAt: null },
+        setWhere: or(
+          isNull(equipmentTaskSchedules.lastDoneAt),
+          lte(equipmentTaskSchedules.lastDoneAt, check.checkDate)
+        ),
+      });
+  }
+
+  const now = new Date();
+  const items = await toEquipment(
+    tx,
+    rows.map((row) =>
+      row.lastCheckDate && row.lastCheckDate > check.checkDate
+        ? row
+        : { ...row, lastCheckDate: check.checkDate, status: check.statusAfter }
+    ),
+    warningDaysBeforeDue
+  );
+
+  const valueTuples = items.map(
+    (item) =>
+      sql`(${item.id}::text, ${item.lastCheckDate}::timestamp, ${item.nextCheckDate}::timestamp, ${item.status}::text)`
+  );
+  await tx.execute(sql`
+    UPDATE equipment AS e
+    SET
+      last_check_date = v.last_check_date,
+      next_check_date = v.next_check_date,
+      status = v.status,
+      updated_at = ${now}::timestamp
+    FROM (VALUES ${sql.join(valueTuples, sql`, `)}) AS v(id, last_check_date, next_check_date, status)
+    WHERE e.id = v.id AND e.station_id = ${stationId}
+  `);
+
+  const logRows = await tx
+    .insert(maintenanceLogs)
+    .values(
+      rows.map((row) => ({
+        id: `log-${crypto.randomUUID()}`,
+        stationId,
+        equipmentId: row.id,
+        performedByUid: check.performedByUid,
+        performedBy: check.performedBy.trim(),
+        checkDate: check.checkDate,
+        notes: check.notes,
+        statusAfter: check.statusAfter,
+        completedTasks: doneTasksByItem.get(row.id)!.map((task) => task.title),
+        completedTaskIds: doneTasksByItem.get(row.id)!.map((task) => task.id),
+      }))
+    )
+    .returning();
+
+  return { items, logs: logRows.map(mapLogRow) };
+}
+
+/** Locks active items of one station so that concurrent checks cannot overwrite each other. */
+async function lockStationEquipment(
+  tx: DbExecutor,
+  stationId: string,
+  equipmentIds: string[]
+): Promise<EquipmentRow[]> {
+  return tx
+    .select()
+    .from(equipment)
+    .where(
+      and(
+        eq(equipment.stationId, stationId),
+        inArray(equipment.id, equipmentIds),
+        isActiveEquipment
+      )
+    )
+    .orderBy(asc(equipment.id))
+    .for('update');
+}
+
+/** Records a check of one item. Accessible to all station members (including 'user'). */
 export async function recordIndividualEquipmentCheck(
   stationId: string,
   performedByUid: string,
   warningDaysBeforeDue: number,
   equipmentId: string,
-  data: {
-    checkDate?: string;
-    performedBy: string;
-    notes: string;
-    statusAfter: CheckOutcome;
-    completedTasks: string[];
-  }
+  data: Omit<CheckFormData, 'checkDate'> & { checkDate?: string }
 ): Promise<{ equipment: Equipment; log: MaintenanceLog }> {
   try {
-    const cleanEquipmentId = equipmentId.trim().toUpperCase();
-    const effectiveDate = parseStrictInspectionDate(data.checkDate);
-    const now = new Date();
+    const checkDate = parseStrictInspectionDate(data.checkDate);
 
-    const result = await db.transaction(async (tx) => {
-      const rows = await tx
-        .select()
-        .from(equipment)
-        .where(
-          and(
-            eq(equipment.id, cleanEquipmentId),
-            eq(equipment.stationId, stationId),
-            isActiveEquipment
-          )
-        )
-        .limit(1);
-
-      const item = rows[0];
-      if (!item) {
+    return await db.transaction(async (tx) => {
+      const rows = await lockStationEquipment(tx, stationId, [equipmentId.trim().toUpperCase()]);
+      if (rows.length === 0) {
         throw new DomainError('Vybavení nebylo v této jednotce nalezeno.', 404);
       }
-
-      const nextCheck = addDays(effectiveDate, item.maintenanceFrequency);
-      const computedStatus = computeEquipmentStatus(
-        {
-          id: item.id,
-          name: item.name,
-          categoryId: item.categoryId,
-          modelId: item.modelId,
-          lastCheckDate: effectiveDate.toISOString(),
-          nextCheckDate: nextCheck.toISOString(),
-          maintenanceFrequency: item.maintenanceFrequency,
-          location: item.location,
-          status: data.statusAfter,
-          notes: item.notes,
-          createdAt: item.createdAt.toISOString(),
-        },
-        now,
-        warningDaysBeforeDue
+      const { items, logs } = await recordCheck(
+        tx,
+        stationId,
+        warningDaysBeforeDue,
+        rows,
+        { ...data, checkDate, performedByUid },
+        (task) => data.completedTaskIds.includes(task.id)
       );
-
-      const updatedEqRows = await tx
-        .update(equipment)
-        .set({
-          lastCheckDate: effectiveDate,
-          nextCheckDate: nextCheck,
-          status: computedStatus,
-          updatedAt: now,
-        })
-        .where(and(eq(equipment.id, item.id), eq(equipment.stationId, stationId)))
-        .returning();
-
-      const insertedLogRows = await tx
-        .insert(maintenanceLogs)
-        .values({
-          id: `log-${crypto.randomUUID()}`,
-          stationId,
-          equipmentId: item.id,
-          performedByUid,
-          performedBy: data.performedBy.trim(),
-          checkDate: effectiveDate,
-          notes: data.notes ?? '',
-          statusAfter: data.statusAfter,
-          completedTasks: data.completedTasks ?? [],
-        })
-        .returning();
-
-      return {
-        eqRow: updatedEqRows[0],
-        logRow: insertedLogRows[0],
-      };
+      return { equipment: items[0], log: logs[0] };
     });
-
-    return {
-      equipment: mapEquipmentRow(result.eqRow, warningDaysBeforeDue),
-      log: mapLogRow(result.logRow),
-    };
   } catch (error) {
     if (error instanceof DomainError) throw error;
     console.error('Database query failed (recordIndividualEquipmentCheck):', error);
@@ -2851,132 +2965,79 @@ export interface BulkCheckResult {
   createdLogs: MaintenanceLog[];
 }
 
+/** Records the same check on several items; each item moves only its own dates of shared tasks. */
 export async function performStationBulkCheck(
   stationId: string,
   performedByUid: string,
   warningDaysBeforeDue: number,
   equipmentIds: string[],
-  logData: {
-    performedBy: string;
-    notes: string;
-    statusAfter: CheckOutcome;
-    completedTasks: string[];
-  }
+  data: BulkCheckFormData
 ): Promise<BulkCheckResult> {
   try {
-    const uniqueIds = Array.from(
-      new Set<string>(equipmentIds.map((id) => id.trim().toUpperCase()))
-    );
+    const uniqueIds = Array.from(new Set(equipmentIds.map((id) => id.trim().toUpperCase())));
     if (uniqueIds.length === 0) {
       return { updatedCount: 0, updatedItems: [], createdLogs: [] };
     }
 
     return await db.transaction(async (tx) => {
-      const targets = await tx
-        .select()
-        .from(equipment)
-        .where(
-          and(
-            eq(equipment.stationId, stationId),
-            inArray(equipment.id, uniqueIds),
-            isActiveEquipment
-          )
-        );
-
-      if (targets.length === 0) {
+      const rows = await lockStationEquipment(tx, stationId, uniqueIds);
+      if (rows.length === 0) {
         return { updatedCount: 0, updatedItems: [], createdLogs: [] };
       }
-
-      const intervals = new Set<number>(targets.map((t) => t.maintenanceFrequency));
-      if (intervals.size > 1) {
-        throw new DomainError(
-          'Hromadnou kontrolu lze provést pouze u položek se stejným intervalem kontroly.',
-          400
-        );
-      }
-
-      const now = new Date();
-      const trimmedPerformer = logData.performedBy.trim();
-      const cleanNotes = logData.notes ?? '';
-      const cleanTasks = logData.completedTasks ?? [];
-
-      const computedUpdates = targets.map((item) => {
-        const nextCheck = addDays(now, item.maintenanceFrequency);
-        const computedStatus = computeEquipmentStatus(
-          {
-            id: item.id,
-            name: item.name,
-            categoryId: item.categoryId,
-            modelId: item.modelId,
-            lastCheckDate: now.toISOString(),
-            nextCheckDate: nextCheck.toISOString(),
-            maintenanceFrequency: item.maintenanceFrequency,
-            location: item.location,
-            status: logData.statusAfter,
-            notes: item.notes,
-            createdAt: item.createdAt.toISOString(),
-          },
-          now,
-          warningDaysBeforeDue
-        );
-        return { item, nextCheck, computedStatus };
-      });
-
-      // Single set-based batched UPDATE scoped to station_id
-      const valueTuples = computedUpdates.map(
-        (u) => sql`(${u.item.id}::text, ${u.nextCheck}::timestamp, ${u.computedStatus}::text)`
+      const { items, logs } = await recordCheck(
+        tx,
+        stationId,
+        warningDaysBeforeDue,
+        rows,
+        { ...data, checkDate: new Date(), performedByUid },
+        (task) => data.sharedTaskTitles.includes(task.title)
       );
-      await tx.execute(sql`
-        UPDATE equipment AS e
-        SET
-          last_check_date = ${now}::timestamp,
-          next_check_date = v.next_check_date,
-          status = v.status,
-          updated_at = ${now}::timestamp
-        FROM (VALUES ${sql.join(valueTuples, sql`, `)}) AS v(id, next_check_date, status)
-        WHERE e.id = v.id AND e.station_id = ${stationId}
-      `);
-
-      // Single multi-row INSERT for all maintenance logs
-      const insertedLogs = await tx
-        .insert(maintenanceLogs)
-        .values(
-          computedUpdates.map(({ item }) => ({
-            id: `log-${crypto.randomUUID()}`,
-            stationId,
-            equipmentId: item.id,
-            performedByUid,
-            performedBy: trimmedPerformer,
-            checkDate: now,
-            notes: cleanNotes,
-            statusAfter: logData.statusAfter,
-            completedTasks: cleanTasks,
-          }))
-        )
-        .returning();
-
-      const updatedItems = computedUpdates.map(({ item, nextCheck, computedStatus }) =>
-        mapEquipmentRow(
-          {
-            ...item,
-            lastCheckDate: now,
-            nextCheckDate: nextCheck,
-            status: computedStatus,
-            updatedAt: now,
-          },
-          warningDaysBeforeDue
-        )
-      );
-
-      return {
-        updatedCount: updatedItems.length,
-        updatedItems,
-        createdLogs: insertedLogs.map(mapLogRow),
-      };
+      return { updatedCount: items.length, updatedItems: items, createdLogs: logs };
     });
   } catch (error) {
     if (error instanceof DomainError) throw error;
     console.error('Database query failed (performStationBulkCheck):', error);
+    throw new Error('Database query failed. Please try again later.', { cause: error });
+  }
+}
+
+/** Sets by hand when a task was last done, for example from a paper record or a service sticker. */
+export async function setEquipmentTaskDate(
+  stationId: string,
+  warningDaysBeforeDue: number,
+  equipmentId: string,
+  enteredBy: string,
+  data: { taskId: string; lastDoneAt: string }
+): Promise<Equipment> {
+  try {
+    const lastDoneAt = parseStrictInspectionDate(data.lastDoneAt);
+
+    return await db.transaction(async (tx) => {
+      const rows = await lockStationEquipment(tx, stationId, [equipmentId.trim().toUpperCase()]);
+      if (rows.length === 0) {
+        throw new DomainError('Vybavení nebylo v této jednotce nalezeno.', 404);
+      }
+      const modelTasks = await loadModelTasks(tx, rows);
+      const task = resolveEquipmentTasks(rows[0], modelTasks.get(rows[0].modelId)).find(
+        (candidate) => candidate.id === data.taskId && candidate.intervalDays > 0
+      );
+      if (!task) {
+        throw new DomainError('Tento úkon u položky neexistuje nebo nemá interval.', 404);
+      }
+
+      const entry = { lastDoneAt, enteredBy, enteredAt: new Date() };
+      await tx
+        .insert(equipmentTaskSchedules)
+        .values({ equipmentId: rows[0].id, taskId: task.id, ...entry })
+        .onConflictDoUpdate({
+          target: [equipmentTaskSchedules.equipmentId, equipmentTaskSchedules.taskId],
+          set: entry,
+        });
+      return (await toEquipment(tx, rows, warningDaysBeforeDue))[0];
+    });
+  } catch (error) {
+    if (error instanceof DomainError) throw error;
+    console.error('Database query failed (setEquipmentTaskDate):', error);
     throw new Error('Database query failed. Please try again later.', { cause: error });
   }
 }

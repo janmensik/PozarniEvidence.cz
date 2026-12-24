@@ -127,6 +127,16 @@ export interface GlobalEquipmentModel {
   updatedAt: string;
 }
 
+/** Dates of one inspection task on one item */
+export interface TaskDate {
+  lastDoneAt: string | null;
+  /** Day from which a task that was never done counts its interval */
+  startsAt: string | null;
+  /** Set when a person entered the last date by hand instead of recording a check */
+  enteredBy?: string;
+  enteredAt?: string;
+}
+
 export interface Equipment {
   id: string; // 6 chars (numbers and uppercase letters)
   name: string;
@@ -147,6 +157,8 @@ export interface Equipment {
   notes?: string;
   /** Optional custom periodical checks overriding the read-only global model for this specific item */
   customChecks?: PeriodicalCheckTask[] | null;
+  /** Dates by task ID; a timed task without an entry has an unknown due date */
+  taskDates?: Record<string, TaskDate>;
   createdAt: string;
 }
 
@@ -185,7 +197,15 @@ export interface CheckFormData {
   performedBy: string;
   notes: string;
   statusAfter: CheckOutcome;
-  completedTasks: string[];
+  completedTaskIds: string[];
+}
+
+export interface BulkCheckFormData {
+  performedBy: string;
+  notes: string;
+  statusAfter: CheckOutcome;
+  /** Titles, because the same task has a different ID on each model */
+  sharedTaskTitles: string[];
 }
 
 export type StatusFilter = 'All' | EquipmentStatus;

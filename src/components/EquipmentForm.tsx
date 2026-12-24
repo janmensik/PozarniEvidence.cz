@@ -202,6 +202,8 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
     ? selectedModel.periodicalChecks
     : selectedCategory?.defaultTasks ?? [];
 
+  const hasTimedTasks = (customChecks ?? globalTasks).some((task) => task.intervalDays > 0);
+
   const handleCategoryChange = (nextCategoryId: string) => {
     setCategoryId(nextCategoryId);
     setError(null);
@@ -324,10 +326,8 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
   const handleEnableCustomChecks = () => {
     const base =
       globalTasks.length > 0
-        ? globalTasks.map((t, idx) => ({
-            ...t,
-            id: `custom-task-${Date.now()}-${idx}`,
-          }))
+        ? // Keep the task IDs, which link each task to its recorded dates
+          globalTasks.map((t) => ({ ...t }))
         : [createEmptyCustomTask(Number.parseInt(frequencyInput, 10) || 30)];
     setCustomChecks(base);
   };
@@ -1158,6 +1158,13 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
               required
               className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm text-slate-900 tabular-nums focus:border-red-600 focus:ring-2 focus:ring-red-600/15 focus:outline-none sm:w-48"
             />
+            {hasTimedTasks && (
+              <p className="mt-1.5 text-xs text-slate-500">
+                {initialData
+                  ? 'Termíny tohoto kusu se řídí intervaly jednotlivých úkonů výše.'
+                  : 'Úkony s tímto nebo kratším intervalem se začnou počítat ode dneška. U delších zůstane termín neznámý, dokud nezadáte datum posledního provedení.'}
+              </p>
+            )}
             <div className="mt-2.5 flex flex-wrap gap-1.5">
               {INTERVAL_PRESETS.map((preset) => {
                 const active = Number(frequencyInput) === preset.days;

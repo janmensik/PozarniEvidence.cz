@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { addDays, format } from 'date-fns';
+import { format } from 'date-fns';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -19,16 +19,19 @@ import {
 } from '../types';
 import {
   formatCzechDate,
-  formatIntervalDays,
   formatTaskPrimaryInterval,
   getStatusLabel,
   getStatusTextClass,
+  getTaskDueClass,
+  getTaskDueLabel,
 } from '../utils';
+import { getTaskDueDate, getTaskSchedule, type ScheduledTask } from '../taskSchedule';
 
 interface CheckFormProps {
   equipment: Equipment;
   category?: EquipmentCategory;
   model?: GlobalEquipmentModel;
+  warningDaysBeforeDue: number;
   defaultPerformer?: string;
   embedded?: boolean;
   onSubmit: (log: CheckFormData) => void;
@@ -71,6 +74,7 @@ const CheckForm: React.FC<CheckFormProps> = ({
   equipment,
   category,
   model,
+  warningDaysBeforeDue,
   defaultPerformer = '',
   embedded = false,
   onSubmit,
@@ -78,14 +82,28 @@ const CheckForm: React.FC<CheckFormProps> = ({
   onOpenHistory,
   onEdit,
 }) => {
-  const hasCustomChecks = Array.isArray(equipment.customChecks);
-  const tasks = useMemo(
+  const schedule = useMemo(
     () =>
-      Array.isArray(equipment.customChecks)
-        ? equipment.customChecks
-        : model?.periodicalChecks ?? category?.defaultTasks ?? [],
-    [equipment.customChecks, model, category]
+      getTaskSchedule(
+        equipment,
+        model?.periodicalChecks ?? category?.defaultTasks,
+        warningDaysBeforeDue
+      ),
+    [equipment, model, category, warningDaysBeforeDue]
   );
+  const { dueNow, later } = useMemo(() => {
+    // A counted task that was never done belongs to the first check of a new item
+    const isDueNow = (entry: ScheduledTask) =>
+      entry.state === 'overdue' ||
+      entry.state === 'due' ||
+      (entry.state === 'ok' && !entry.lastDoneAt);
+    const byDueDate = (a: ScheduledTask, b: ScheduledTask) =>
+      (a.nextDueAt ?? '').localeCompare(b.nextDueAt ?? '');
+    return {
+      dueNow: schedule.filter(isDueNow).sort(byDueDate),
+      later: schedule.filter((entry) => !isDueNow(entry)),
+    };
+  }, [schedule]);
 
   const todayInputValue = useMemo(() => format(new Date(), 'yyyy-MM-dd'), []);
 
@@ -93,9 +111,8 @@ const CheckForm: React.FC<CheckFormProps> = ({
   const [performedBy, setPerformedBy] = useState(defaultPerformer);
   const [notes, setNotes] = useState('');
   const [statusAfter, setStatusAfter] = useState<CheckOutcome>('Good');
-  const [checkedTitles, setCheckedTitles] = useState<string[]>(() =>
-    tasks.filter((t) => t.kind === 'check').map((t) => t.title)
-  );
+  const [checkedIds, setCheckedIds] = useState<string[]>([]);
+  const [taskError, setTaskError] = useState(false);
 
   const effectiveCheckDate = useMemo(() => {
     if (!checkDateInput || checkDateInput === todayInputValue) {
@@ -107,30 +124,100 @@ const CheckForm: React.FC<CheckFormProps> = ({
     return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
   }, [checkDateInput, todayInputValue]);
 
-  const nextScheduledIso = addDays(
-    effectiveCheckDate,
-    equipment.maintenanceFrequency
-  ).toISOString();
   const maintenanceNotes = model?.maintenanceNotes || category?.defaultMaintenanceNotes;
 
-  const toggleTask = (title: string) => {
-    setCheckedTitles((prev) =>
-      prev.includes(title) ? prev.filter((t) => t !== title) : [...prev, title]
-    );
+  const toggleTask = (id: string) => {
+    setTaskError(false);
+    setCheckedIds((prev) => (prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id]));
   };
 
-  const handleSelectAllTasks = () => {
-    if (checkedTitles.length === tasks.length) {
-      setCheckedTitles([]);
-    } else {
-      setCheckedTitles(tasks.map((t) => t.title));
-    }
+  const allDueChecked = dueNow.every(({ task }) => checkedIds.includes(task.id));
+  const toggleAllDue = () => {
+    setTaskError(false);
+    const dueIds = dueNow.map(({ task }) => task.id);
+    setCheckedIds((prev) => {
+      const others = prev.filter((id) => !dueIds.includes(id));
+      return allDueChecked ? others : [...others, ...dueIds];
+    });
   };
+
+  const renderTasks = (entries: ScheduledTask[]) => (
+    <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
+      {entries.map((entry) => {
+        const { task } = entry;
+        const checked = checkedIds.includes(task.id);
+        const primaryInterval = formatTaskPrimaryInterval(task);
+        const checkIso = effectiveCheckDate.toISOString();
+        const newDueAt = getTaskDueDate(task, {
+          lastDoneAt: entry.lastDoneAt && entry.lastDoneAt > checkIso ? entry.lastDoneAt : checkIso,
+          startsAt: null,
+        });
+        return (
+          <label
+            key={task.id}
+            className="flex cursor-pointer items-start gap-3 bg-white px-4 py-3 transition-colors hover:bg-slate-50"
+          >
+            <input
+              type="checkbox"
+              checked={checked}
+              onChange={() => toggleTask(task.id)}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 accent-red-600"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span
+                  className={`text-sm ${checked ? 'font-medium text-slate-900' : 'text-slate-700'}`}
+                >
+                  {task.title}
+                </span>
+                <span className="shrink-0 font-mono text-[11px] text-slate-500 tabular-nums">
+                  {task.kind === 'maintenance' ? 'Údržba' : 'Kontrola'}
+                  {primaryInterval ? ` · ${primaryInterval}` : ''}
+                  {task.afterEachUsage && (
+                    <>
+                      {' '}
+                      ·{' '}
+                      <span className="font-sans font-semibold text-amber-700">Po použití</span>
+                    </>
+                  )}
+                </span>
+              </div>
+              {entry.state !== 'usage' && (
+                <p className="mt-0.5 text-xs font-medium tabular-nums">
+                  {checked ? (
+                    <span className="text-emerald-700">Nový termín {formatCzechDate(newDueAt)}</span>
+                  ) : (
+                    <span className={getTaskDueClass(entry.state)}>
+                      {getTaskDueLabel(entry)}
+                      {entry.nextDueAt ? ` (${formatCzechDate(entry.nextDueAt)})` : ''}
+                    </span>
+                  )}
+                </p>
+              )}
+              {task.performedByRole && (
+                <div className="mt-1 flex items-center gap-1.5 text-xs font-medium text-slate-600">
+                  <UserCheck className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <span>Kdo provádí: {task.performedByRole}</span>
+                </div>
+              )}
+              {task.instructions && (
+                <p className="mt-0.5 text-xs text-slate-500">{task.instructions}</p>
+              )}
+            </div>
+          </label>
+        );
+      })}
+    </div>
+  );
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedPerformer = performedBy.trim();
     if (!trimmedPerformer || !checkDateInput) return;
+    if (statusAfter === 'Good' && checkedIds.length === 0) {
+      setTaskError(true);
+      return;
+    }
 
     const finalDate =
       checkDateInput === format(new Date(), 'yyyy-MM-dd') ? new Date() : effectiveCheckDate;
@@ -140,7 +227,7 @@ const CheckForm: React.FC<CheckFormProps> = ({
       performedBy: trimmedPerformer,
       notes: notes.trim(),
       statusAfter,
-      completedTasks: checkedTitles,
+      completedTaskIds: checkedIds,
     });
   };
 
@@ -220,18 +307,14 @@ const CheckForm: React.FC<CheckFormProps> = ({
               Detail a kontrola — {equipment.name}
             </h1>
             <p className="mt-1 text-xs text-slate-500 tabular-nums">
-              Poslední kontrola: {formatCzechDate(equipment.lastCheckDate)} · Příští termín po
-              zapsání: {formatCzechDate(nextScheduledIso)} (interval{' '}
-              {formatIntervalDays(equipment.maintenanceFrequency)})
+              Poslední kontrola: {formatCzechDate(equipment.lastCheckDate)}
             </p>
           </div>
         ) : (
           <div className="border-b border-slate-100 pb-4">
             <h2 className="text-base font-semibold text-slate-900">Zapsat novou kontrolu</h2>
             <p className="mt-1 text-xs text-slate-500 tabular-nums">
-              Poslední kontrola: {formatCzechDate(equipment.lastCheckDate)} · Příští termín po
-              zapsání: {formatCzechDate(nextScheduledIso)} (interval{' '}
-              {formatIntervalDays(equipment.maintenanceFrequency)})
+              Poslední kontrola: {formatCzechDate(equipment.lastCheckDate)}
             </p>
           </div>
         )}
@@ -261,86 +344,50 @@ const CheckForm: React.FC<CheckFormProps> = ({
             </div>
           )}
 
-          {/* Exact Periodical Checks & Maintenance Checklist */}
-          {tasks.length > 0 && (
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-slate-900">
-                    Předepsané kontroly a údržba ({checkedTitles.length}/{tasks.length})
-                    {hasCustomChecks && (
-                      <span className="ml-2 text-xs font-medium text-amber-700">
-                        · vlastní kontroly kusu
-                      </span>
-                    )}
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Zaškrtněte úkony ověřené při této kontrole.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleSelectAllTasks}
-                  className="text-xs font-medium text-red-600 hover:text-red-700"
-                >
-                  {checkedTitles.length === tasks.length ? 'Zrušit vše' : 'Označit vše'}
-                </button>
-              </div>
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Provedené úkony ({checkedIds.length}/{schedule.length})
+              {Array.isArray(equipment.customChecks) && (
+                <span className="ml-2 text-xs font-medium text-amber-700">
+                  · vlastní kontroly kusu
+                </span>
+              )}
+            </h2>
+            <p className="text-xs text-slate-500">
+              Označte jen to, co jste opravdu provedli. Nový termín dostanou jen označené úkony.
+            </p>
 
-              <div className="mt-3 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
-                {tasks.map((task) => {
-                  const checked = checkedTitles.includes(task.title);
-                  const primaryInterval = formatTaskPrimaryInterval(task);
-                  return (
-                    <label
-                      key={task.id}
-                      className="flex cursor-pointer items-start gap-3 bg-white px-4 py-3 transition-colors hover:bg-slate-50"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleTask(task.title)}
-                        className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 accent-red-600"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-baseline justify-between gap-2">
-                          <span
-                            className={`text-sm ${
-                              checked ? 'font-medium text-slate-900' : 'text-slate-700'
-                            }`}
-                          >
-                            {task.title}
-                          </span>
-                          <span className="shrink-0 font-mono text-[11px] text-slate-500 tabular-nums">
-                            {task.kind === 'maintenance' ? 'Údržba' : 'Kontrola'}
-                            {primaryInterval ? ` · ${primaryInterval}` : ''}
-                            {task.afterEachUsage && (
-                              <>
-                                {' '}
-                                ·{' '}
-                                <span className="font-sans font-semibold text-amber-700">
-                                  Po použití
-                                </span>
-                              </>
-                            )}
-                          </span>
-                        </div>
-                        {task.performedByRole && (
-                          <div className="mt-1 flex items-center gap-1.5 text-xs font-medium text-slate-600">
-                            <UserCheck className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                            <span>Kdo provádí: {task.performedByRole}</span>
-                          </div>
-                        )}
-                        {task.instructions && (
-                          <p className="mt-0.5 text-xs text-slate-500">{task.instructions}</p>
-                        )}
-                      </div>
-                    </label>
-                  );
-                })}
+            {dueNow.length > 0 && (
+              <div className="mt-3">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold text-slate-700">K provedení</h3>
+                  <button
+                    type="button"
+                    onClick={toggleAllDue}
+                    className="text-xs font-medium text-red-600 hover:text-red-700"
+                  >
+                    {allDueChecked ? 'Zrušit označení' : 'Označit vše k provedení'}
+                  </button>
+                </div>
+                {renderTasks(dueNow)}
               </div>
-            </div>
-          )}
+            )}
+
+            {later.length > 0 && (
+              <details className="group mt-3" open={dueNow.length === 0}>
+                <summary className="cursor-pointer text-xs font-semibold text-slate-700 hover:text-slate-900">
+                  Další úkony ({later.length})
+                </summary>
+                <div className="mt-1.5">{renderTasks(later)}</div>
+              </details>
+            )}
+
+            {taskError && (
+              <p role="alert" className="mt-2 text-xs font-medium text-red-700">
+                Pro výsledek „V pořádku“ označte alespoň jeden provedený úkon.
+              </p>
+            )}
+          </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
