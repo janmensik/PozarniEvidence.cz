@@ -6,6 +6,7 @@ import {
   GlobalEquipmentModel,
   InvitePreview,
   MaintenanceLog,
+  RecipientInvitation,
   StationAssignableRole,
   StationInvitation,
   StationMember,
@@ -27,7 +28,7 @@ export interface BootstrapPayload {
   models: GlobalEquipmentModel[];
   inventory: Equipment[];
   recentLogs: MaintenanceLog[];
-  pendingInvitationsForUser: StationInvitation[];
+  pendingInvitationsForUser: RecipientInvitation[];
 }
 
 export interface LogsPagePayload {
@@ -504,7 +505,7 @@ export const apiService = {
     });
   },
 
-  async deleteEquipment(id: string): Promise<void> {
+  async archiveEquipment(id: string): Promise<void> {
     await apiRequest<void>(`/api/inventory/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });

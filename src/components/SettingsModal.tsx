@@ -30,7 +30,6 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
 }) => {
   const [userName, setUserName] = useState(user.name);
-  const [userEmail, setUserEmail] = useState(user.email);
   const [stationName, setStationName] = useState(stationSettings.stationName);
   const [stationCode, setStationCode] = useState(stationSettings.stationCode);
   const [stationAddress, setStationAddress] = useState(stationSettings.stationAddress);
@@ -48,7 +47,6 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setUserName(user.name);
-    setUserEmail(user.email);
     setStationName(stationSettings.stationName);
     setStationCode(stationSettings.stationCode);
     setStationAddress(stationSettings.stationAddress);
@@ -136,7 +134,6 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
     setError(null);
 
     const trimmedName = userName.trim();
-    const trimmedEmail = userEmail.trim();
     const trimmedStation = stationName.trim();
     const parsedDays = Number.parseInt(warningDaysInput, 10);
 
@@ -194,10 +191,6 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
       setError('Vyplňte jméno uživatele.');
       return;
     }
-    if (!trimmedEmail || !trimmedEmail.includes('@')) {
-      setError('Zadejte platnou e-mailovou adresu.');
-      return;
-    }
     if (!trimmedStation) {
       setError('Vyplňte název jednotky.');
       return;
@@ -215,7 +208,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
     try {
       await onSave({
         userName: trimmedName,
-        userEmail: trimmedEmail,
+        userEmail: user.email,
         stationSettings: {
           stationName: trimmedStation,
           stationCode: stationCode.trim(),
@@ -311,11 +304,14 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                   <input
                     id="settings-user-email"
                     type="email"
-                    value={userEmail}
-                    onChange={(e) => setUserEmail(e.target.value)}
-                    required
-                    className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-600 focus:ring-2 focus:ring-red-600/15 focus:outline-none"
+                    value={user.email}
+                    readOnly
+                    aria-describedby="settings-user-email-hint"
+                    className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-600 focus:outline-none"
                   />
+                  <p id="settings-user-email-hint" className="mt-1 text-xs text-slate-500">
+                    Slouží k přihlášení, nelze jej změnit.
+                  </p>
                 </div>
               </div>
             </section>

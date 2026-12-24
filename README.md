@@ -13,7 +13,7 @@
 - **4-Tier Role-Based Access Control (RBAC)**:
   - **Admin**: Manages all users globally and edits the shared global catalog of equipment categories, models, and default periodic checks.
   - **Manager (`Správce`)**: Configures station settings and Places, invites/connects/disconnects team members, assigns station roles, and manages station inventory.
-  - **Specialist (`Technik`)**: Adds/edits/copies/deletes station equipment, customizes per-item periodic checks, and records individual or bulk inspections.
+  - **Specialist (`Technik`)**: Adds/edits/copies/archives station equipment, customizes per-item periodic checks, and records individual or bulk inspections.
   - **User (`Uživatel`)**: Views station inventory and check schedules and records individual inspections.
 - **Structured 6-Character Equipment Codes & QR Labels**:
   - Uses a 27-character safe alphabet (`0–9` and 17 unambiguous uppercase letters) omitting 9 visually ambiguous letters (`O, Q, I, L, Z, S, G, B, U`) with automatic lookalike correction (`O/Q→0`, `I/L→1`, `Z→2`, `S→5`, `G→6`, `B→8`, `U→V`) on manual entry and lookup (exact legacy IDs always match first).

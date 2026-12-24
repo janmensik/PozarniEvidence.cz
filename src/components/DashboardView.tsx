@@ -391,7 +391,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                           eq ? 'transition-colors group-hover:text-red-600' : ''
                         }`}
                       >
-                        {eq ? eq.name : log.equipmentId}
+                        {eq?.name ?? log.equipmentName ?? log.equipmentId}
                       </span>
                       <span
                         className={`shrink-0 whitespace-nowrap text-xs font-semibold ${getStatusTextClass(log.statusAfter)}`}

@@ -10,7 +10,7 @@ import {
   InvitePreview,
   MaintenanceLog,
   SortOption,
-  StationInvitation,
+  RecipientInvitation,
   StationSettings,
   StatusFilter,
   ToastMessage,
@@ -101,7 +101,7 @@ export default function App() {
     onboardingCompleted: true,
     locations: [],
   });
-  const [pendingInvitationsForUser, setPendingInvitationsForUser] = useState<StationInvitation[]>(
+  const [pendingInvitationsForUser, setPendingInvitationsForUser] = useState<RecipientInvitation[]>(
     []
   );
   const [inviteToken, setInviteToken] = useState<string | null>(() => {
@@ -130,6 +130,11 @@ export default function App() {
       return null;
     }
   });
+  // Invitation opened by a password user who already belongs to another station
+  const [stationSwitchInvite, setStationSwitchInvite] = useState<{
+    token: string;
+    stationName: string;
+  } | null>(null);
   const [invitePreview, setInvitePreview] = useState<InvitePreview | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
@@ -299,11 +304,26 @@ export default function App() {
       try {
         await apiService.login(params);
         const reqSeq = ++bootstrapSeqRef.current;
-        const data = await apiService.bootstrap();
+        let data = await apiService.bootstrap();
+        if (inviteToken && invitePreview?.valid) {
+          if (data.user.stationId) {
+            setStationSwitchInvite({
+              token: inviteToken,
+              stationName: invitePreview.stationName ?? '',
+            });
+          } else {
+            try {
+              await apiService.acceptInvitation(inviteToken);
+              data = await apiService.bootstrap();
+            } catch (err) {
+              pushToast('error', getErrorMessage(err, 'Nepodařilo se přijmout pozvánku.'));
+            }
+          }
+        }
         if (reqSeq === bootstrapSeqRef.current) {
           applyBootstrapPayload(data);
         }
-        if (inviteToken && data.user.stationId) {
+        if (inviteToken) {
           clearInviteFromUrl();
         }
         pushToast(
@@ -320,7 +340,7 @@ export default function App() {
         setAuthLoading(false);
       }
     },
-    [applyBootstrapPayload, clearInviteFromUrl, inviteToken, pushToast]
+    [applyBootstrapPayload, clearInviteFromUrl, invitePreview, inviteToken, pushToast]
   );
 
   const handlePasswordRegister = useCallback(
@@ -398,6 +418,7 @@ export default function App() {
     setRecentLogs([]);
     setPendingInvitationsForUser([]);
     setDataLoaded(false);
+    setStationSwitchInvite(null);
     setSelectedItem(null);
     setItemTab('overview');
     setShowSettingsModal(false);
@@ -909,16 +930,22 @@ export default function App() {
     setPendingDelete(null);
 
     try {
-      await apiService.deleteEquipment(itemToDelete.id);
+      await apiService.archiveEquipment(itemToDelete.id);
       setInventory((prev) => prev.filter((item) => item.id !== itemToDelete.id));
-      setRecentLogs((prev) => prev.filter((log) => log.equipmentId !== itemToDelete.id));
+      setRecentLogs((prev) =>
+        prev.map((log) =>
+          log.equipmentId === itemToDelete.id
+            ? { ...log, equipmentName: itemToDelete.name, equipmentArchived: true }
+            : log
+        )
+      );
       setSelectedInventoryIds((prev) => prev.filter((id) => id !== itemToDelete.id));
       setSelectedItem(null);
       setItemTab('overview');
       setView('inventory');
-      pushToast('info', `Položka „${itemToDelete.name}“ byla odstraněna z inventáře.`);
+      pushToast('info', `Položka „${itemToDelete.name}“ byla vyřazena z inventáře. Historie kontrol zůstala zachována.`);
     } catch (err) {
-      pushToast('error', getErrorMessage(err, 'Nepodařilo se odstranit vybavení.'));
+      pushToast('error', getErrorMessage(err, 'Nepodařilo se vyřadit vybavení.'));
     }
   };
 
@@ -1117,6 +1144,26 @@ export default function App() {
     );
   }
 
+  const stationSwitchDialog = (
+    <ConfirmDialog
+      open={Boolean(stationSwitchInvite)}
+      title="Přejít do jiné jednotky?"
+      description={
+        stationSwitchInvite
+          ? `Máte pozvánku do jednotky „${stationSwitchInvite.stationName}“. Přijetím opustíte současnou jednotku „${user.stationName ?? ''}“.`
+          : ''
+      }
+      confirmLabel="Přijmout pozvánku"
+      cancelLabel="Zůstat"
+      onConfirm={() => {
+        const token = stationSwitchInvite?.token;
+        setStationSwitchInvite(null);
+        if (token) void handleAcceptPendingInvitation(token);
+      }}
+      onCancel={() => setStationSwitchInvite(null)}
+    />
+  );
+
   if (!user.stationId) {
     return (
       <>
@@ -1141,6 +1188,7 @@ export default function App() {
           onComplete={handleSaveSettings}
           onLogout={handleLogout}
         />
+        {stationSwitchDialog}
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </>
     );
@@ -1431,13 +1479,13 @@ export default function App() {
 
       <ConfirmDialog
         open={Boolean(pendingDelete) && canEditEquipment}
-        title="Odstranit vybavení?"
+        title="Vyřadit vybavení?"
         description={
           pendingDelete
-            ? `Položka „${pendingDelete.name}“ (${pendingDelete.id}) a celá její historie kontrol budou trvale odstraněny.`
+            ? `Položka „${pendingDelete.name}“ (${pendingDelete.id}) zmizí z inventáře a nepůjde ji v aplikaci obnovit. Historie kontrol zůstane zachována.`
             : ''
         }
-        confirmLabel="Odstranit"
+        confirmLabel="Vyřadit"
         cancelLabel="Zrušit"
         destructive
         onConfirm={handleConfirmDelete}
@@ -1521,6 +1569,8 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      {stationSwitchDialog}
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </>

@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { Building2, Flame, LogOut, MailCheck, Plus } from 'lucide-react';
-import { StationInvitation, User } from '../types';
+import { RecipientInvitation, User } from '../types';
 import { getRoleLabel } from '../utils';
 
 interface UnassignedStationViewProps {
   user: User;
-  pendingInvitations: StationInvitation[];
+  pendingInvitations: RecipientInvitation[];
   onAcceptInvitation: (token: string) => Promise<void>;
   onCreateOwnStation: () => Promise<void>;
   onLogout: () => Promise<void>;
@@ -20,7 +20,8 @@ const UnassignedStationView: React.FC<UnassignedStationViewProps> = ({
 }) => {
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const handleAccept = async (inv: StationInvitation) => {
+  const handleAccept = async (inv: RecipientInvitation) => {
+    if (!inv.token) return;
     setBusyId(inv.id);
     try {
       await onAcceptInvitation(inv.token);
@@ -91,14 +92,20 @@ const UnassignedStationView: React.FC<UnassignedStationViewProps> = ({
                       {inv.invitedByName ? ` · Pozval(a): ${inv.invitedByName}` : ''}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    disabled={busyId !== null}
-                    onClick={() => void handleAccept(inv)}
-                    className="min-h-[38px] shrink-0 whitespace-nowrap rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-60"
-                  >
-                    {busyId === inv.id ? 'Připojování...' : 'Připojit se'}
-                  </button>
+                  {inv.token ? (
+                    <button
+                      type="button"
+                      disabled={busyId !== null}
+                      onClick={() => void handleAccept(inv)}
+                      className="min-h-[38px] shrink-0 whitespace-nowrap rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-60"
+                    >
+                      {busyId === inv.id ? 'Připojování...' : 'Připojit se'}
+                    </button>
+                  ) : (
+                    <p className="text-xs text-slate-600 sm:max-w-[190px] sm:text-right">
+                      Pro připojení otevřete odkaz z pozvánky a přihlaste se.
+                    </p>
+                  )}
                 </div>
               ))}
             </div>

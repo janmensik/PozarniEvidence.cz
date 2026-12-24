@@ -18,6 +18,9 @@ import type {
   UserRole,
 } from '../types.ts';
 
+/** Stored status of equipment removed from the inventory; its row and inspection history are kept. */
+export const ARCHIVED_EQUIPMENT_STATUS = 'Archived';
+
 export const stations = pgTable('stations', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
@@ -139,7 +142,7 @@ export const equipment = pgTable(
       onDelete: 'set null',
     }),
     location: text('location').notNull().default(''),
-    status: text('status').$type<EquipmentStatus>().notNull().default('Good'),
+    status: text('status').$type<EquipmentStatus | typeof ARCHIVED_EQUIPMENT_STATUS>().notNull().default('Good'),
     notes: text('notes').notNull().default(''),
     customChecks: jsonb('custom_checks').$type<PeriodicalCheckTask[] | null>(),
     createdAt: timestamp('created_at').defaultNow().notNull(),

@@ -80,10 +80,10 @@ The application is designed around a **shared read-only global catalog** of equi
   - **Maintenance Logs** (`maintenance_logs`: permanent inspection audit trail)
   - **Team & Invitations** (`users.station_id`, `station_invitations`)
 - **From-Scratch Onboarding for New Users**:
-  - When a user registers (via email+password or Google OAuth) **without** a matching pending invitation, the backend atomically creates a brand-new empty firestation with `onboarding_completed = false` and assigns the user as its `manager` (`Správce`).
+  - When a user registers via email+password **without** an invite link, or via Google OAuth **without** a matching pending invitation, the backend atomically creates a brand-new empty firestation with `onboarding_completed = false` and assigns the user as its `manager` (`Správce`).
   - On first load, the user sees the **Station Onboarding** screen where they define their station name, optional JPO code/address, warning lead days, and initial Places (with 2-character prefixes). No default starter equipment is injected into new stations.
 - **Disconnected Users**:
-  - If a Manager disconnects a user (`users.station_id = null`), that user sees an **Unassigned Station** screen where they can accept any pending station invitations matching their email or create their own new firestation as Manager.
+  - If a Manager disconnects a user (`users.station_id = null`), that user sees an **Unassigned Station** screen where they can accept pending station invitations matching their email (password accounts must open the invite link) or create their own new firestation as Manager.
 
 ### 3.2 Authentication & Session Lifecycle
 
@@ -108,7 +108,7 @@ All permissions are enforced server-side in Express middleware and mirrored in U
 | --- | :---: | :---: | :---: | :---: |
 | View station dashboard, inventory, schedules, logs, QR labels | Yes | Yes | Yes | Yes |
 | Record **individual** equipment check/maintenance (`POST /api/inventory/:id/check`) | Yes | Yes | Yes | Yes |
-| Add, edit, copy, or delete station equipment | No | Yes | Yes | Yes |
+| Add, edit, copy, or archive station equipment | No | Yes | Yes | Yes |
 | Change existing item's 6-char code / QR ID (`PUT /api/inventory/:oldId/rename`) | No | Yes (with warnings) | No | Yes (with warnings) |
 | Customize per-item periodic checks (`customChecks`) | No | Yes | Yes | Yes |
 | Perform **bulk** equipment checks (`POST /api/checks/bulk`) | No | Yes | Yes | Yes |
@@ -125,14 +125,16 @@ Guardrails enforced in `src/db/repository.ts`:
 ### 3.4 User Invitations & Team Management
 
 - When a Manager enters an email and role (`manager`, `specialist`, `user`) in **Tým jednotky**:
-  - If the email belongs to an existing **disconnected** user (`station_id IS NULL`), they are connected to the station immediately.
-  - If the email has no account yet (or belongs to another station), a **14-day expiring invitation** (`station_invitations`) is created with a cryptographically random token (`?invite=<token>`).
+  - If the email belongs to an existing **disconnected** Google user (`station_id IS NULL`), they are connected to the station immediately.
+  - If the email has no account yet (or belongs to another station or a password account), a **14-day expiring invitation** (`station_invitations`) is created with a cryptographically random token (`?invite=<token>`).
 - **Email Delivery & Fallbacks**:
   - If `SMTP_HOST`, `SMTP_USER`, and `SMTP_PASS` are configured, Nodemailer sends an HTML + plain-text Czech invitation email with HTML-escaped variables.
   - Whether or not SMTP is configured, the Manager immediately gets a copyable direct invite URL (`/?invite=<token>`) and a pre-filled `mailto:` link.
 - **Acceptance**:
   - Clicking an invite link previews the station name, inviter, and assigned role via `GET /api/invitations/preview`.
-  - Signing up or signing in via Google automatically matches either the explicit invite token (strict email match verified server-side) or any pending unexpired invitation for the user's email.
+  - Accepting requires proof that the user owns the invited email. A new Google user is matched by the invite token or by any pending unexpired invitation for their Google-verified email. Password accounts must use the invite link, because their email is not verified; the server never returns invite tokens to them.
+  - Signing in with a password through an invite link joins the station directly when the account is disconnected, or asks for confirmation when it belongs to another station.
+  - An account's email cannot be changed, because it identifies the user for sign-in and invitations.
 
 ### 3.5 Structured 6-Character Equipment Code System
 
@@ -295,7 +297,7 @@ equipment_categories (1) ──┬── (N) global_models (1) ── (N) equipm
 | `maintenance_frequency` | `integer` | NOT NULL DEFAULT `30` (days, 1–3650) |
 | `location_id` | `text` | Nullable FK → `station_locations.id` (`ON DELETE SET NULL`) |
 | `location` | `text` | NOT NULL DEFAULT `''` — Cached Place name (synced on Place rename) |
-| `status` | `text` | NOT NULL DEFAULT `'Good'` (`Good \| Needs Check \| Overdue \| Needs Repair \| Out of Service`) |
+| `status` | `text` | NOT NULL DEFAULT `'Good'` (`Good \| Needs Check \| Overdue \| Needs Repair \| Out of Service`, or `Archived` for items removed from the inventory) |
 | `notes` | `text` | NOT NULL DEFAULT `''` |
 | `custom_checks` | `jsonb` (`PeriodicalCheckTask[] \| null`) | Nullable per-item override of global periodical checks |
 | `created_at` / `updated_at` | `timestamp` | NOT NULL DEFAULT `now()` |
@@ -331,7 +333,7 @@ All endpoints are served from `server.ts`. Protected routes require `Authorizati
 | Method | Endpoint | Access / Protection | Purpose |
 | --- | --- | --- | --- |
 | `GET` | `/healthz` | Public | Liveness/readiness probe executing `SELECT 1` against PostgreSQL (`200` / `503`) |
-| `POST` | `/api/auth/register` | Public + Rate Limit + Zod | Register email+password account (min 10-char password; auto-accepts matching invite or creates a new empty station as Manager) |
+| `POST` | `/api/auth/register` | Public + Rate Limit + Zod | Register email+password account (min 10-char password; accepts the invite passed as `inviteToken` or creates a new empty station as Manager) |
 | `POST` | `/api/auth/login` | Public + Rate Limit + Zod | Authenticate email+password account (constant-time dummy scrypt on miss) and issue HMAC Bearer token |
 | `POST` | `/api/auth/change-password` | `requireAuth` + Rate Limit + Zod | Rotate password for local password accounts, increment `token_version` (revoking other sessions), and return fresh Bearer token |
 | `GET` | `/api/invitations/preview?token=...` | Public + Rate Limit | Validate invite token and preview station name, role, and recipient email |
@@ -342,14 +344,14 @@ All endpoints are served from `server.ts`. Protected routes require `Authorizati
 | `GET` | `/api/me` | `requireAuth` | Return current user profile & station settings |
 | `GET` | `/api/bootstrap` | `requireAuth` | Load user, station settings (with Places + prefixes), global catalog, station inventory, 10 most recent station logs (`recentLogs`) for dashboard activity, and pending user invitations |
 | `POST` | `/api/account/create-station` | `requireAuth` | Create a new empty firestation for a disconnected user |
-| `POST` | `/api/invitations/accept` | `requireAuth` + Zod | Accept a pending station invitation matching the authenticated user's email |
+| `POST` | `/api/invitations/accept` | `requireAuth` + Zod | Accept a pending station invitation by token (must match the authenticated user's email) |
 | `PUT` | `/api/settings` | `requireAuth, requireManager` + Zod | Update user profile, station metadata, warning days, and Places (with 2-char prefixes); marks `onboardingCompleted = true` |
 
 ### Firestation Team & Invitations
 | Method | Endpoint | Middleware | Purpose |
 | --- | --- | --- | --- |
 | `GET` | `/api/station/team` | `requireAuth, requireManager` | List station members and pending invitations (with generated invite & `mailto:` URLs) |
-| `POST` | `/api/station/members/invite` | `requireAuth, requireManager` | Immediately connect a disconnected user or create a 14-day invitation and dispatch SMTP email if configured |
+| `POST` | `/api/station/members/invite` | `requireAuth, requireManager` | Immediately connect a disconnected Google user or create a 14-day invitation and dispatch SMTP email if configured |
 | `PUT` | `/api/station/members/:uid/role` | `requireAuth, requireManager` | Change a station member's role (`manager`, `specialist`, `user`) |
 | `DELETE` | `/api/station/members/:uid` | `requireAuth, requireManager` | Disconnect a member from the station (`station_id = null`) |
 | `DELETE` | `/api/station/invitations/:id` | `requireAuth, requireManager` | Revoke a pending station invitation |
@@ -378,7 +380,7 @@ All endpoints are served from `server.ts`. Protected routes require `Authorizati
 | `GET` | `/api/inventory` | `requireAuth, requireStation` | List all equipment belonging to the user's station |
 | `PUT` | `/api/inventory/:id` | `requireAuth, requireSpecialist` | Create new equipment (enforces structured 6-char code) or update existing equipment (preserves legacy codes) |
 | `PUT` | `/api/inventory/:oldId/rename` | `requireAuth, requireEquipmentCodeChange` | Update equipment and rename its 6-character ID (`admin` or `specialist` only; enforces structured format, cascades to `maintenance_logs`) |
-| `DELETE` | `/api/inventory/:id` | `requireAuth, requireSpecialist` | Delete equipment and cascade-delete its logs |
+| `DELETE` | `/api/inventory/:id` | `requireAuth, requireSpecialist` | Archive equipment (`status = 'Archived'`): hidden from inventory and closed to new checks, with its row, code, and inspection history kept |
 | `POST` | `/api/inventory/:id/check` | `requireAuth, requireStation` + Zod | Atomically record an individual inspection (strict ISO 8601 date validation, rejecting malformed/future dates with `400`) and update equipment timestamps/status (accessible to `user` role) |
 | `GET` | `/api/logs` | `requireAuth, requireStation` + Zod | Cursor-paginated station maintenance logs (`{ items, nextCursor, hasMore, totalCount }`) ordered by `(checkDate DESC, id DESC)` with bounded `limit` (default 50, max 100) and optional `equipmentId`, `statusAfter`, `fromDate`, `toDate`, and `cursor` query parameters |
 | `POST` | `/api/logs` | `requireAuth, requireStation` + Zod | Append a maintenance log (strict ISO 8601 date validation) for an owned station equipment item |

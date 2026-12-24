@@ -25,13 +25,13 @@ import {
   adminListAllStations,
   adminListAllUsers,
   adminUpdateUser,
+  archiveStationEquipment,
   authenticatePasswordUser,
   changeUserPassword,
   createMaintenanceLog,
   createModelFromCategoryDefaults,
   createStationForUnassignedUser,
   deleteModelById,
-  deleteStationEquipment,
   disconnectStationMember,
   ensureAppSeeded,
   getAllCategories,
@@ -316,6 +316,9 @@ async function startServer() {
     requireAuth,
     asyncHandler(async (req, res) => {
       const dbUser = req.dbUser!;
+      const emailVerified =
+        req.firebaseUser?.email_verified === true &&
+        req.firebaseUser.email?.toLowerCase() === dbUser.email.toLowerCase();
       const [categories, models, inventory, recentLogs, pendingInvitationsForUser] =
         await Promise.all([
           getAllCategories(),
@@ -324,7 +327,7 @@ async function startServer() {
             ? getStationInventory(dbUser.stationId, dbUser.warningDaysBeforeDue)
             : Promise.resolve([]),
           dbUser.stationId ? getRecentStationLogs(dbUser.stationId, 10) : Promise.resolve([]),
-          getPendingInvitationsForEmail(dbUser.email),
+          getPendingInvitationsForEmail(dbUser.email, emailVerified),
         ]);
       res.json({
         user: toClientUser(dbUser),
@@ -699,7 +702,7 @@ async function startServer() {
     requireAuth,
     requireSpecialist,
     asyncHandler(async (req, res) => {
-      await deleteStationEquipment(req.dbUser!.stationId!, req.params.id);
+      await archiveStationEquipment(req.dbUser!.stationId!, req.params.id);
       res.status(204).end();
     })
   );
