@@ -69,6 +69,6 @@
 
 ## Deployment
 
-PožárníEvidence includes a multi-stage non-root `Dockerfile` (`node:22-slim` with `/healthz` healthcheck) and a GitHub Actions workflow (`.github/workflows/deploy.yml`) that typechecks, tests against PostgreSQL, and builds every pull request and push to `main`, then redeploys `main` to **Google Cloud Run**. Database migrations run when the new version starts.
+The app is published by hand from **Google AI Studio**: pull the latest `main` from GitHub, then publish. Database migrations run when the new version starts. GitHub Actions (`.github/workflows/ci.yml`) typechecks, tests against PostgreSQL, and builds every pull request and push to `main`, but does not deploy.
 
-See **[APP.md](./APP.md)** for full environment variable documentation, Cloud Run CI/CD secrets/variables setup, database schema details, and system architecture.
+See **[APP.md](./APP.md)** for full environment variable documentation, publishing steps, database schema details, and system architecture.

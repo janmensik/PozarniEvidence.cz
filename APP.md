@@ -426,7 +426,7 @@ All endpoints are served from `server.ts`. Protected routes require `Authorizati
 
 ---
 
-## 7. Environment Variables & CI/CD Deployment
+## 7. Environment Variables, CI & Publishing
 
 ### Environment Variables (`.env.example`)
 
@@ -440,10 +440,11 @@ All endpoints are served from `server.ts`. Protected routes require `Authorizati
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Optional | SMTP server configuration for automatic outbound invitation emails |
 | `PORT` | Optional | HTTP listen port (`3000` in dev, `8080` in Docker/Cloud Run) |
 
-### Docker & GitHub Actions Auto-Deploy
+### Docker, CI & Publishing
 
 - **`Dockerfile`**: Multi-stage `node:22-slim` container — Stage 1 builds the code-split Vite bundle (`dist/`); Stage 2 installs production dependencies (`npm ci --omit=dev`), runs as non-root `USER node`, exposes port `8080`, configures a native Node `fetch` `HEALTHCHECK` against `/healthz`, and boots `npm start` (`node server.ts`) with graceful `SIGTERM`/`SIGINT` shutdown draining HTTP & PostgreSQL pool connections.
-- **`.github/workflows/deploy.yml`**: Triggered on every pull request, push to `main`, and manual `workflow_dispatch`. The `test` job runs `npm ci`, `npm run lint` (`tsc --noEmit`), the migration check, migrations and `npm test` (Vitest) against a PostgreSQL 16 service, and `npm run build`. On `main`, the `deploy` job then authenticates via `GCP_SA_KEY`, and deploys from source (`source: .`) to Google Cloud Run using repository variables `GCP_PROJECT_ID`, `CLOUD_RUN_SERVICE`, and `CLOUD_RUN_REGION` (preserving existing Cloud Run env vars and Cloud SQL connections).
+- **`.github/workflows/ci.yml`**: Runs on every pull request, push to `main`, and manual `workflow_dispatch`: `npm ci`, `npm run lint` (`tsc --noEmit`), the migration check, migrations and `npm test` (Vitest) against a PostgreSQL 16 service, and `npm run build`. It does not deploy.
+- **Publishing**: Done by hand from Google AI Studio, which provides the database settings. After merging to `main`, back up the database if the release has a migration, pull the changes from GitHub in AI Studio (Settings → GitHub), and publish. The new version runs pending migrations when it starts. Pull before pushing from AI Studio, so that it does not overwrite newer code on GitHub.
 
 ---
 
