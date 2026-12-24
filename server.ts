@@ -147,9 +147,13 @@ function resolveServerPort(): number {
 }
 
 async function startServer() {
-  // In production, bring the schema up to date before accepting traffic. If this fails, the process
-  // exits, so Cloud Run rejects the new revision and keeps serving the previous one.
-  if (process.env.NODE_ENV === 'production') {
+  const isDevServer =
+    process.env.NODE_ENV === 'development' || process.env.npm_lifecycle_event === 'dev';
+
+  // Outside development, bring the schema up to date before accepting traffic. If this fails, the
+  // process exits, so Cloud Run rejects the new revision and keeps serving the previous one.
+  // Not tied to NODE_ENV=production, which not every host sets.
+  if (!isDevServer) {
     await runMigrations();
   }
 
@@ -851,8 +855,6 @@ async function startServer() {
 
   const distDir = path.resolve(__dirname, 'dist');
   const hasDistBuild = fs.existsSync(path.join(distDir, 'index.html'));
-  const isDevServer =
-    process.env.NODE_ENV === 'development' || process.env.npm_lifecycle_event === 'dev';
   const shouldUseViteDev = process.env.NODE_ENV !== 'production' && (isDevServer || !hasDistBuild);
 
   let mountedViteDev = false;
