@@ -221,12 +221,20 @@ export const equipmentBodySchema = z.object({
   createdAt: isoDateStringSchema.optional(),
 });
 
+const RELOAD_PAGE_MESSAGE = 'Aplikace byla aktualizována. Obnovte prosím stránku a zapište kontrolu znovu.';
+
 export const individualCheckBodySchema = z.object({
   checkDate: inspectionDateSchema.optional(),
   performedBy: z.string().trim().min(1, 'Vyplňte jméno provádějící osoby.').max(120),
   notes: z.string().max(2000).optional().default(''),
   statusAfter: checkOutcomeSchema,
-  completedTasks: z.array(z.string().trim().max(240)).max(100).optional().default([]),
+  // Required: a page loaded before due dates per task sends only titles that it ticked by itself
+  completedTaskIds: z.array(z.string().trim().max(100), RELOAD_PAGE_MESSAGE).max(100),
+});
+
+export const taskDateBodySchema = z.object({
+  taskId: z.string().trim().min(1, 'Chybí úkon.').max(100),
+  lastDoneAt: inspectionDateSchema,
 });
 
 export const maintenanceLogBodySchema = z.object({
@@ -247,7 +255,7 @@ export const bulkCheckBodySchema = z.object({
     performedBy: z.string().trim().min(1, 'Vyplňte jméno provádějící osoby.').max(120),
     notes: z.string().max(2000).optional().default(''),
     statusAfter: checkOutcomeSchema,
-    completedTasks: z.array(z.string().trim().max(240)).max(100).optional().default([]),
+    sharedTaskTitles: z.array(z.string().trim().max(240), RELOAD_PAGE_MESSAGE).max(100),
   }),
 });
 

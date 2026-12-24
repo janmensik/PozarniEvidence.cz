@@ -1,4 +1,5 @@
 import {
+  BulkCheckFormData,
   CheckFormData,
   CheckOutcome,
   Equipment,
@@ -521,6 +522,16 @@ export const apiService = {
     });
   },
 
+  async setTaskDate(
+    equipmentId: string,
+    taskDate: { taskId: string; lastDoneAt: string }
+  ): Promise<Equipment> {
+    return apiRequest(`/api/inventory/${encodeURIComponent(equipmentId)}/task-date`, {
+      method: 'PUT',
+      body: JSON.stringify(taskDate),
+    });
+  },
+
   // --- Maintenance Logs & Bulk Checks ---
 
   async getLogsPage(params: LogsPageParams = {}): Promise<LogsPagePayload> {
@@ -546,12 +557,7 @@ export const apiService = {
 
   async performBulkCheck(
     equipmentIds: string[],
-    logData: {
-      performedBy: string;
-      notes: string;
-      statusAfter: MaintenanceLog['statusAfter'];
-      completedTasks: string[];
-    }
+    logData: BulkCheckFormData
   ): Promise<BulkCheckResponse> {
     return apiRequest<BulkCheckResponse>('/api/checks/bulk', {
       method: 'POST',

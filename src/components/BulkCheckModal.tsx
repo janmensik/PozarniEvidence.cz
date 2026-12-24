@@ -1,23 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { addDays } from 'date-fns';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle2, OctagonAlert, UserCheck, Wrench, X } from 'lucide-react';
 import {
-  CheckFormData,
+  BulkCheckFormData,
   CheckOutcome,
   Equipment,
-  EquipmentCategory,
-  GlobalEquipmentModel,
   PeriodicalCheckTask,
 } from '../types';
-import { formatCzechDate, formatIntervalDays, formatTaskPrimaryInterval } from '../utils';
+import { formatTaskPrimaryInterval } from '../utils';
 
 interface BulkCheckModalProps {
   open: boolean;
   items: Equipment[];
-  categoryMap: Record<string, EquipmentCategory>;
-  modelMap: Record<string, GlobalEquipmentModel>;
+  sharedTasks: PeriodicalCheckTask[];
   defaultPerformer?: string;
-  onSubmit: (data: Omit<CheckFormData, 'checkDate'>) => Promise<void>;
+  onSubmit: (data: BulkCheckFormData) => Promise<void>;
   onClose: () => void;
 }
 
@@ -54,34 +50,16 @@ const OUTCOME_OPTIONS: {
 const BulkCheckModal: React.FC<BulkCheckModalProps> = ({
   open,
   items,
-  categoryMap,
-  modelMap,
+  sharedTasks,
   defaultPerformer = '',
   onSubmit,
   onClose,
 }) => {
-  const sharedTasks = useMemo<PeriodicalCheckTask[]>(() => {
-    if (items.length === 0) return [];
-    if (items.length === 1 && items[0].customChecks && items[0].customChecks.length > 0) {
-      return items[0].customChecks;
-    }
-    const uniqueModelIds = Array.from(new Set<string>(items.map((i) => i.modelId)));
-    if (uniqueModelIds.length === 1) {
-      const mod = modelMap[uniqueModelIds[0]];
-      if (mod?.periodicalChecks.length) return mod.periodicalChecks;
-    }
-    const uniqueCatIds = Array.from(new Set<string>(items.map((i) => i.categoryId)));
-    if (uniqueCatIds.length === 1) {
-      const cat = categoryMap[uniqueCatIds[0]];
-      if (cat?.defaultTasks.length) return cat.defaultTasks;
-    }
-    return [];
-  }, [items, modelMap, categoryMap]);
-
   const [performedBy, setPerformedBy] = useState(defaultPerformer);
   const [statusAfter, setStatusAfter] = useState<CheckOutcome>('Good');
   const [notes, setNotes] = useState('');
   const [checkedTitles, setCheckedTitles] = useState<string[]>([]);
+  const [taskError, setTaskError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -89,8 +67,9 @@ const BulkCheckModal: React.FC<BulkCheckModalProps> = ({
     setPerformedBy(defaultPerformer);
     setStatusAfter('Good');
     setNotes('');
-    setCheckedTitles(sharedTasks.filter((t) => t.kind === 'check').map((t) => t.title));
-  }, [open, defaultPerformer, sharedTasks]);
+    setCheckedTitles([]);
+    setTaskError(false);
+  }, [open, defaultPerformer]);
 
   useEffect(() => {
     if (!open) return;
@@ -103,10 +82,8 @@ const BulkCheckModal: React.FC<BulkCheckModalProps> = ({
 
   if (!open || items.length === 0) return null;
 
-  const sharedInterval = items[0].maintenanceFrequency;
-  const nextScheduledIso = addDays(new Date(), sharedInterval).toISOString();
-
   const toggleTask = (title: string) => {
+    setTaskError(false);
     setCheckedTitles((prev) =>
       prev.includes(title) ? prev.filter((t) => t !== title) : [...prev, title]
     );
@@ -116,13 +93,17 @@ const BulkCheckModal: React.FC<BulkCheckModalProps> = ({
     e.preventDefault();
     const trimmedPerformer = performedBy.trim();
     if (!trimmedPerformer) return;
+    if (statusAfter === 'Good' && checkedTitles.length === 0) {
+      setTaskError(true);
+      return;
+    }
     setSubmitting(true);
     try {
       await onSubmit({
         performedBy: trimmedPerformer,
         notes: notes.trim(),
         statusAfter,
-        completedTasks: checkedTitles,
+        sharedTaskTitles: checkedTitles,
       });
     } finally {
       setSubmitting(false);
@@ -153,9 +134,8 @@ const BulkCheckModal: React.FC<BulkCheckModalProps> = ({
             <h2 id="bulk-check-modal-title" className="text-base font-semibold text-slate-900">
               Hromadná kontrola ({countLabel})
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-              Společný interval: {formatIntervalDays(sharedInterval)} · Příští kontrola:{' '}
-              {formatCzechDate(nextScheduledIso)}
+            <p className="mt-0.5 text-xs text-slate-500">
+              Nový termín dostanou jen označené úkony, u každého kusu podle jeho intervalu.
             </p>
           </div>
           <button
@@ -192,67 +172,55 @@ const BulkCheckModal: React.FC<BulkCheckModalProps> = ({
             </div>
           </div>
 
-          {/* Shared periodical checklist if applicable */}
-          {sharedTasks.length > 0 && (
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-medium text-slate-700">
-                  Společné kontrolní úkony ({checkedTitles.length}/{sharedTasks.length})
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCheckedTitles(
-                      checkedTitles.length === sharedTasks.length
-                        ? []
-                        : sharedTasks.map((t) => t.title)
-                    )
-                  }
-                  className="text-xs font-medium text-red-600 hover:text-red-700"
-                >
-                  {checkedTitles.length === sharedTasks.length ? 'Zrušit vše' : 'Označit vše'}
-                </button>
-              </div>
-              <div className="mt-2 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
-                {sharedTasks.map((task) => {
-                  const primaryInterval = formatTaskPrimaryInterval(task);
-                  return (
-                    <label
-                      key={task.id}
-                      className="flex cursor-pointer items-start gap-3 bg-white px-3.5 py-2.5 text-sm transition-colors hover:bg-slate-50"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checkedTitles.includes(task.title)}
-                        onChange={() => toggleTask(task.title)}
-                        className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 accent-red-600"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <span className="block text-xs text-slate-800">{task.title}</span>
-                        {task.performedByRole && (
-                          <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-slate-500">
-                            <UserCheck className="h-3 w-3 shrink-0 text-slate-400" />
-                            <span>Provádí: {task.performedByRole}</span>
+          <div>
+            <span className="text-sm font-medium text-slate-700">
+              Společné úkony ({checkedTitles.length}/{sharedTasks.length})
+            </span>
+            <p className="text-xs text-slate-500">Označte úkony provedené u všech kusů.</p>
+            <div className="mt-2 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
+              {sharedTasks.map((task) => {
+                const primaryInterval = formatTaskPrimaryInterval(task);
+                return (
+                  <label
+                    key={task.id}
+                    className="flex cursor-pointer items-start gap-3 bg-white px-3.5 py-2.5 text-sm transition-colors hover:bg-slate-50"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checkedTitles.includes(task.title)}
+                      onChange={() => toggleTask(task.title)}
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 accent-red-600"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <span className="block text-xs text-slate-800">{task.title}</span>
+                      {task.performedByRole && (
+                        <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-slate-500">
+                          <UserCheck className="h-3 w-3 shrink-0 text-slate-400" />
+                          <span>Provádí: {task.performedByRole}</span>
+                        </span>
+                      )}
+                    </div>
+                    <span className="shrink-0 font-mono text-[11px] text-slate-400 tabular-nums">
+                      {primaryInterval}
+                      {task.afterEachUsage && (
+                        <>
+                          {primaryInterval ? ' · ' : ''}
+                          <span className="font-sans font-semibold text-amber-700">
+                            Po použití
                           </span>
-                        )}
-                      </div>
-                      <span className="shrink-0 font-mono text-[11px] text-slate-400 tabular-nums">
-                        {primaryInterval}
-                        {task.afterEachUsage && (
-                          <>
-                            {primaryInterval ? ' · ' : ''}
-                            <span className="font-sans font-semibold text-amber-700">
-                              Po použití
-                            </span>
-                          </>
-                        )}
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
+                        </>
+                      )}
+                    </span>
+                  </label>
+                );
+              })}
             </div>
-          )}
+            {taskError && (
+              <p role="alert" className="mt-2 text-xs font-medium text-red-700">
+                Pro výsledek „V pořádku“ označte alespoň jeden provedený úkon.
+              </p>
+            )}
+          </div>
 
           <div>
             <label htmlFor="bulk-performer" className="block text-sm font-medium text-slate-700">

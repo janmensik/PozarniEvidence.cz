@@ -10,6 +10,7 @@ import type {
   PeriodicalCheckTask,
   UserRole,
 } from './types.ts';
+import type { ScheduledTask, TaskDueState } from './taskSchedule.ts';
 
 export function getRoleLabel(role: UserRole | string): string {
   switch (role) {
@@ -629,6 +630,24 @@ export function formatRelativeDue(isoDate: string | null, now: Date = new Date()
   if (days === 1) return 'Zítra';
   if (days <= 4) return `Za ${days} dny`;
   return `Za ${days} dní`;
+}
+
+export function getTaskDueLabel(entry: Pick<ScheduledTask, 'state' | 'nextDueAt'>): string {
+  if (entry.state === 'usage') return 'Podle použití';
+  if (entry.state === 'unknown') return 'Termín neznámý';
+  return formatRelativeDue(entry.nextDueAt);
+}
+
+export function getTaskDueClass(state: TaskDueState): string {
+  switch (state) {
+    case 'overdue':
+      return 'text-red-700';
+    case 'due':
+    case 'unknown':
+      return 'text-amber-700';
+    default:
+      return 'text-slate-600';
+  }
 }
 
 export function formatIntervalDays(days: number): string {

@@ -51,6 +51,7 @@ import {
   registerPasswordUser,
   renameStationEquipment,
   revokeStationInvitation,
+  setEquipmentTaskDate,
   toClientUser,
   toStationSettings,
   updateStationMemberRole,
@@ -75,11 +76,14 @@ import {
   maintenanceLogBodySchema,
   registerBodySchema,
   settingsBodySchema,
+  taskDateBodySchema,
   updateMemberRoleBodySchema,
   upsertModelBodySchema,
   validateBody,
 } from './src/server/schemas.ts';
 import type {
+  BulkCheckFormData,
+  CheckFormData,
   Equipment,
   EquipmentCategory,
   GlobalEquipmentModel,
@@ -143,9 +147,13 @@ function resolveServerPort(): number {
 }
 
 async function startServer() {
-  // In production, bring the schema up to date before accepting traffic. If this fails, the process
-  // exits, so Cloud Run rejects the new revision and keeps serving the previous one.
-  if (process.env.NODE_ENV === 'production') {
+  const isDevServer =
+    process.env.NODE_ENV === 'development' || process.env.npm_lifecycle_event === 'dev';
+
+  // Outside development, bring the schema up to date before accepting traffic. If this fails, the
+  // process exits, so Cloud Run rejects the new revision and keeps serving the previous one.
+  // Not tied to NODE_ENV=production, which not every host sets.
+  if (!isDevServer) {
     await runMigrations();
   }
 
@@ -618,8 +626,7 @@ async function startServer() {
       const saved = await upsertModel(
         { ...body.model, id: req.params.id },
         body.syncIntervalToExistingUnits,
-        req.dbUser!.stationId,
-        req.dbUser!.warningDaysBeforeDue
+        req.dbUser!.stationId
       );
       res.json(saved);
     })
@@ -722,13 +729,7 @@ async function startServer() {
     requireStation,
     validateBody(individualCheckBodySchema),
     asyncHandler(async (req, res) => {
-      const body = req.body as {
-        checkDate?: string;
-        performedBy: string;
-        notes: string;
-        statusAfter: 'Good' | 'Needs Repair' | 'Out of Service';
-        completedTasks: string[];
-      };
+      const body = req.body as Omit<CheckFormData, 'checkDate'> & { checkDate?: string };
       const dbUser = req.dbUser!;
       const result = await recordIndividualEquipmentCheck(
         dbUser.stationId!,
@@ -738,6 +739,24 @@ async function startServer() {
         body
       );
       res.status(201).json(result);
+    })
+  );
+
+  app.put(
+    '/api/inventory/:id/task-date',
+    requireAuth,
+    requireSpecialist,
+    validateBody(taskDateBodySchema),
+    asyncHandler(async (req, res) => {
+      const dbUser = req.dbUser!;
+      const updated = await setEquipmentTaskDate(
+        dbUser.stationId!,
+        dbUser.warningDaysBeforeDue,
+        req.params.id,
+        dbUser.name,
+        req.body as { taskId: string; lastDoneAt: string }
+      );
+      res.json(updated);
     })
   );
 
@@ -795,12 +814,7 @@ async function startServer() {
     asyncHandler(async (req, res) => {
       const body = req.body as {
         equipmentIds: string[];
-        logData: {
-          performedBy: string;
-          notes: string;
-          statusAfter: 'Good' | 'Needs Repair' | 'Out of Service';
-          completedTasks: string[];
-        };
+        logData: BulkCheckFormData;
       };
       const dbUser = req.dbUser!;
       const result = await performStationBulkCheck(
@@ -841,8 +855,6 @@ async function startServer() {
 
   const distDir = path.resolve(__dirname, 'dist');
   const hasDistBuild = fs.existsSync(path.join(distDir, 'index.html'));
-  const isDevServer =
-    process.env.NODE_ENV === 'development' || process.env.npm_lifecycle_event === 'dev';
   const shouldUseViteDev = process.env.NODE_ENV !== 'production' && (isDevServer || !hasDistBuild);
 
   let mountedViteDev = false;

@@ -8,6 +8,13 @@
       "when": 1798124191135,
       "tag": "0000_baseline",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798135133844,
+      "tag": "0001_task_schedules",
+      "breakpoints": true
     }
   ]
 }

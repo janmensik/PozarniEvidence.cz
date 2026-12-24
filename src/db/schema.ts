@@ -5,6 +5,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   serial,
   text,
   timestamp,
@@ -136,6 +137,7 @@ export const equipment = pgTable(
       .references(() => globalModels.id, { onDelete: 'restrict' })
       .notNull(),
     lastCheckDate: timestamp('last_check_date'),
+    // Written with each check for reference; the app computes due dates from equipment_task_schedules
     nextCheckDate: timestamp('next_check_date'),
     maintenanceFrequency: integer('maintenance_frequency').notNull().default(30),
     locationId: text('location_id').references(() => stationLocations.id, {
@@ -152,6 +154,22 @@ export const equipment = pgTable(
     index('equipment_station_idx').on(table.stationId),
     index('equipment_station_next_check_idx').on(table.stationId, table.nextCheckDate),
   ]
+);
+
+/** When each inspection task was last done on each item; due dates are computed from it. */
+export const equipmentTaskSchedules = pgTable(
+  'equipment_task_schedules',
+  {
+    equipmentId: text('equipment_id')
+      .references(() => equipment.id, { onDelete: 'cascade', onUpdate: 'cascade' })
+      .notNull(),
+    taskId: text('task_id').notNull(),
+    lastDoneAt: timestamp('last_done_at'),
+    startsAt: timestamp('starts_at'),
+    enteredBy: text('entered_by'),
+    enteredAt: timestamp('entered_at'),
+  },
+  (table) => [primaryKey({ columns: [table.equipmentId, table.taskId] })]
 );
 
 export const maintenanceLogs = pgTable(
@@ -172,6 +190,7 @@ export const maintenanceLogs = pgTable(
     notes: text('notes').notNull().default(''),
     statusAfter: text('status_after').$type<CheckOutcome>().notNull(),
     completedTasks: jsonb('completed_tasks').$type<string[]>().notNull().default([]),
+    completedTaskIds: jsonb('completed_task_ids').$type<string[]>().notNull().default([]),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [

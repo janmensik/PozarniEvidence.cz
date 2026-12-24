@@ -55,6 +55,12 @@ async function connectWithRetry(): Promise<Client> {
  * migration changes nothing. Concurrent instances wait for each other on an advisory lock.
  */
 export async function runMigrations(): Promise<void> {
+  // Without a host, pg silently tries localhost, which hides the missing configuration
+  const missing = ['SQL_HOST', 'SQL_DB_NAME', 'SQL_USER'].filter((name) => !process.env[name]);
+  if (missing.length > 0) {
+    throw new Error(`Database is not configured. Missing environment variables: ${missing.join(', ')}`);
+  }
+
   const client = await connectWithRetry();
   try {
     await client.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_ID]);

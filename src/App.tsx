@@ -1,6 +1,6 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { addDays, parseISO } from 'date-fns';
 import {
+  BulkCheckFormData,
   CategoryFilter,
   CheckFormData,
   Equipment,
@@ -30,13 +30,13 @@ import {
   canChangeEquipmentCodeRole,
   canEditEquipmentRole,
   canManageStationRole,
-  computeEquipmentStatus,
   diagnoseEquipmentId,
   exportInventoryToCsv,
   extractEquipmentIdFromUrl,
   getStatusLabel,
   isValidEquipmentId,
 } from './utils';
+import { getSharedTasks, resolveEquipmentTasks } from './taskSchedule';
 import { getErrorMessage, isAbortError } from './lib/errors';
 import AppShell, { type AppView } from './components/AppShell';
 import DashboardView, { type InventoryStats } from './components/DashboardView';
@@ -639,15 +639,17 @@ export default function App() {
     [inventory, selectedIdSet]
   );
 
-  const selectedIntervals = useMemo(
+  const sharedTasks = useMemo(
     () =>
-      Array.from(
-        new Set<number>(selectedInventoryItems.map((item) => item.maintenanceFrequency))
-      ).sort((a, b) => a - b),
-    [selectedInventoryItems]
+      getSharedTasks(
+        selectedInventoryItems.map((item) =>
+          resolveEquipmentTasks(item, modelMap[item.modelId]?.periodicalChecks)
+        )
+      ),
+    [selectedInventoryItems, modelMap]
   );
 
-  const canBulkCheck = selectedInventoryItems.length > 0 && selectedIntervals.length === 1;
+  const canBulkCheck = sharedTasks.length > 0;
 
   const allFilteredSelected =
     filteredInventory.length > 0 &&
@@ -671,7 +673,7 @@ export default function App() {
     }
   }, [allFilteredSelected, filteredInventory]);
 
-  const handleBulkCheckSubmit = async (logData: Omit<CheckFormData, 'checkDate'>) => {
+  const handleBulkCheckSubmit = async (logData: BulkCheckFormData) => {
     try {
       const result = await apiService.performBulkCheck(
         selectedInventoryItems.map((i) => i.id),
@@ -776,7 +778,7 @@ export default function App() {
         notes: data.notes,
         customChecks: data.customChecks ?? null,
         lastCheckDate: null,
-        nextCheckDate: addDays(now, data.maintenanceFrequency).toISOString(),
+        nextCheckDate: null,
         status: 'Needs Check',
         createdAt: now.toISOString(),
       };
@@ -815,16 +817,7 @@ export default function App() {
     try {
       const { modelId, createdModel } = await resolveOrCreateGlobalModel(data);
 
-      const frequencyChanged = data.maintenanceFrequency !== selectedItem.maintenanceFrequency;
-      let nextCheckDate = selectedItem.nextCheckDate;
-      if (frequencyChanged) {
-        const baseDate = selectedItem.lastCheckDate
-          ? parseISO(selectedItem.lastCheckDate)
-          : new Date();
-        nextCheckDate = addDays(baseDate, data.maintenanceFrequency).toISOString();
-      }
-
-      const draftItem: Equipment = {
+      const updatedItem: Equipment = {
         ...selectedItem,
         id: data.id,
         name: data.name,
@@ -837,15 +830,6 @@ export default function App() {
         maintenanceFrequency: data.maintenanceFrequency,
         notes: data.notes,
         customChecks: data.customChecks ?? null,
-        nextCheckDate,
-      };
-      const updatedItem: Equipment = {
-        ...draftItem,
-        status: computeEquipmentStatus(
-          draftItem,
-          new Date(),
-          stationSettings.warningDaysBeforeDue
-        ),
       };
 
       const oldId = selectedItem.id;
@@ -924,6 +908,22 @@ export default function App() {
     }
   };
 
+  const handleSetTaskDate = async (taskId: string, lastDoneAt: string): Promise<boolean> => {
+    if (!selectedItem || !canEditEquipment) return false;
+    try {
+      const updatedItem = await apiService.setTaskDate(selectedItem.id, { taskId, lastDoneAt });
+      setInventory((prev) =>
+        prev.map((item) => (item.id === updatedItem.id ? updatedItem : item))
+      );
+      setSelectedItem(updatedItem);
+      pushToast('success', 'Datum posledního provedení bylo uloženo.');
+      return true;
+    } catch (err) {
+      pushToast('error', getErrorMessage(err, 'Nepodařilo se uložit datum.'));
+      return false;
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!pendingDelete || !canEditEquipment) return;
     const itemToDelete = pendingDelete;
@@ -959,10 +959,8 @@ export default function App() {
         const exists = prev.some((m) => m.id === saved.id);
         return exists ? prev.map((m) => (m.id === saved.id ? saved : m)) : [saved, ...prev];
       });
-      if (syncToUnits && user?.stationId) {
-        const refreshedInventory = await apiService.getInventory();
-        setInventory(refreshedInventory);
-      }
+      // Due dates follow the task intervals of the model
+      if (user?.stationId) setInventory(await apiService.getInventory());
       pushToast(
         'success',
         `Globální model „${saved.name}“ uložen (${saved.periodicalChecks.length} kontrolních úkonů).`
@@ -1007,6 +1005,7 @@ export default function App() {
       ]);
       setCategories(refreshedCategories);
       setModels(refreshedModels);
+      if (user?.stationId) setInventory(await apiService.getInventory());
       pushToast(
         'success',
         `Katalog aktualizován z „${fileName}“ (${summary.categoryCount} kategorií, ${summary.ruleCount} pravidel).`
@@ -1257,7 +1256,6 @@ export default function App() {
             onSortByChange={setSortBy}
             selectedIdSet={selectedIdSet}
             selectedInventoryItems={selectedInventoryItems}
-            selectedIntervals={selectedIntervals}
             canBulkCheck={canBulkCheck}
             allFilteredSelected={allFilteredSelected}
             someFilteredSelected={someFilteredSelected}
@@ -1393,7 +1391,9 @@ export default function App() {
             canManageLocations={canManageStation}
             canEditEquipment={canEditEquipment}
             canChangeCode={canChangeEquipmentCode}
+            warningDaysBeforeDue={stationSettings.warningDaysBeforeDue}
             onPerformCheck={handlePerformCheck}
+            onSetTaskDate={handleSetTaskDate}
             onUpdateEquipment={handleUpdateEquipment}
             onDeleteEquipment={(item) => setPendingDelete(item)}
             onDuplicateEquipment={openDuplicateView}
@@ -1561,8 +1561,7 @@ export default function App() {
           <BulkCheckModal
             open={showBulkCheckModal && canBulkCheck}
             items={selectedInventoryItems}
-            categoryMap={categoryMap}
-            modelMap={modelMap}
+            sharedTasks={sharedTasks}
             defaultPerformer={user.name}
             onSubmit={handleBulkCheckSubmit}
             onClose={() => setShowBulkCheckModal(false)}

@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import crypto from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { differenceInCalendarDays } from 'date-fns';
 import { eq, inArray } from 'drizzle-orm';
 import { db, pool } from '../db/index.ts';
 import {
@@ -28,12 +29,16 @@ import {
   recordIndividualEquipmentCheck,
   registerPasswordUser,
   renameStationEquipment,
+  setEquipmentTaskDate,
   updateUserAndStationSettings,
   upsertModel,
   upsertStationEquipment,
 } from '../db/repository.ts';
 import { EQUIPMENT_CODE_ALPHABET, computeEquipmentCheckChar } from '../utils.ts';
+import { GENERAL_TASK_ID } from '../taskSchedule.ts';
 import type { Equipment } from '../types.ts';
+
+const GENERAL_TASK_TITLE = 'Pravidelná kontrola';
 
 const hasDbConfig = Boolean(
   process.env.SQL_HOST && process.env.SQL_USER && process.env.SQL_DB_NAME
@@ -260,25 +265,39 @@ describe.skipIf(!hasDbConfig)('PostgreSQL repository integration tests', () => {
     ).rejects.toMatchObject({ statusCode: 400 });
   });
 
-  it('executes performStationBulkCheck in batched SQL with rollback on mixed intervals and tenant isolation', async () => {
+  it('executes performStationBulkCheck in batched SQL across intervals with tenant isolation', async () => {
     // Empty batch returns zero without DB write
     const emptyRes = await performStationBulkCheck(stationA, testUserUid, 3, [], {
       performedBy: 'Technik',
       notes: '',
       statusAfter: 'Good',
-      completedTasks: [],
+      sharedTaskTitles: [],
     });
     expect(emptyRes.updatedCount).toBe(0);
 
-    // Mixed intervals (30d and 90d) must reject with DomainError(400)
+    // 'Good' needs at least one task that the item really has, and a refused batch writes nothing
     await expect(
       performStationBulkCheck(stationA, testUserUid, 3, [eqA1Id, eqA3Id], {
         performedBy: 'Technik',
-        notes: 'Mixed test',
+        notes: '',
         statusAfter: 'Good',
-        completedTasks: [],
+        sharedTaskTitles: ['Neexistující úkon'],
       })
     ).rejects.toMatchObject({ statusCode: 400 });
+
+    // Items with different intervals each get a due date from their own interval
+    const mixed = await performStationBulkCheck(stationA, testUserUid, 3, [eqA1Id, eqA3Id], {
+      performedBy: 'Technik',
+      notes: '',
+      statusAfter: 'Good',
+      sharedTaskTitles: [GENERAL_TASK_TITLE],
+    });
+    const daysUntilDue = (id: string) =>
+      differenceInCalendarDays(
+        mixed.updatedItems.find((i) => i.id === id)!.nextCheckDate!,
+        new Date()
+      );
+    expect([daysUntilDue(eqA1Id), daysUntilDue(eqA3Id)]).toEqual([30, 90]);
 
     // Valid batch including cross-tenant eqB1Id — must update ONLY stationA items (eqA1Id, eqA2Id)
     const bulkRes = await performStationBulkCheck(
@@ -290,7 +309,7 @@ describe.skipIf(!hasDbConfig)('PostgreSQL repository integration tests', () => {
         performedBy: 'Velitel JSDH',
         notes: 'Hromadná kontrola',
         statusAfter: 'Needs Repair',
-        completedTasks: ['Tlaková zkouška'],
+        sharedTaskTitles: [GENERAL_TASK_TITLE],
       }
     );
 
@@ -322,8 +341,7 @@ describe.skipIf(!hasDbConfig)('PostgreSQL repository integration tests', () => {
         updatedAt: new Date().toISOString(),
       },
       true,
-      stationA,
-      3
+      stationA
     );
 
     const invA = await getStationInventory(stationA, 3);
@@ -342,7 +360,7 @@ describe.skipIf(!hasDbConfig)('PostgreSQL repository integration tests', () => {
         performedBy: 'Člen',
         notes: '',
         statusAfter: 'Good',
-        completedTasks: [],
+        completedTaskIds: [],
       })
     ).rejects.toMatchObject({ statusCode: 400 });
 
@@ -352,7 +370,7 @@ describe.skipIf(!hasDbConfig)('PostgreSQL repository integration tests', () => {
         performedBy: 'Člen',
         notes: '',
         statusAfter: 'Good',
-        completedTasks: [],
+        completedTaskIds: [],
       })
     ).rejects.toMatchObject({ statusCode: 400 });
 
@@ -378,12 +396,14 @@ describe.skipIf(!hasDbConfig)('PostgreSQL repository integration tests', () => {
         performedBy: 'Člen JSDH',
         notes: 'Kontrola s časovým pásmem',
         statusAfter: 'Good',
-        completedTasks: ['Kontrola'],
+        completedTaskIds: [GENERAL_TASK_ID],
       }
     );
 
     expect(checkResult.log.checkDate).toBe('2026-04-12T10:30:00.000Z');
-    expect(checkResult.equipment.lastCheckDate).toBe('2026-04-12T10:30:00.000Z');
+    // The bulk check above is newer, so this older one only goes to the history
+    expect(checkResult.log.completedTasks).toEqual([GENERAL_TASK_TITLE]);
+    expect(checkResult.equipment.lastCheckDate! > '2026-04-12T10:30:00.000Z').toBe(true);
   });
 
   it('cascades equipment rename to maintenance_logs and blocks cross-tenant mutations', async () => {
@@ -396,7 +416,7 @@ describe.skipIf(!hasDbConfig)('PostgreSQL repository integration tests', () => {
         performedBy: 'Vetřelec',
         notes: '',
         statusAfter: 'Good',
-        completedTasks: [],
+        completedTaskIds: [],
       })
     ).rejects.toMatchObject({ statusCode: 404 });
 
@@ -436,15 +456,122 @@ describe.skipIf(!hasDbConfig)('PostgreSQL repository integration tests', () => {
     expect(after.items[0]).toMatchObject({ equipmentName: item.name, equipmentArchived: true });
 
     // An archived item accepts no new checks and its code cannot be taken over
-    const check = { performedBy: 'Člen', notes: '', statusAfter: 'Good' as const, completedTasks: [] };
+    const check = { performedBy: 'Člen', notes: '', statusAfter: 'Good' as const, completedTaskIds: [] };
     await expect(
       recordIndividualEquipmentCheck(stationA, testUserUid, 3, eqA1Id, check)
     ).rejects.toMatchObject({ statusCode: 404 });
     expect(
-      (await performStationBulkCheck(stationA, testUserUid, 3, [eqA1Id], check)).updatedCount
+      (await performStationBulkCheck(stationA, testUserUid, 3, [eqA1Id], { ...check, sharedTaskTitles: [] })).updatedCount
     ).toBe(0);
     await expect(upsertStationEquipment(stationA, 3, item)).rejects.toMatchObject({
       statusCode: 409,
+    });
+  });
+
+  describe('due dates per task', () => {
+    const DAY_MS = 86_400_000;
+    const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString();
+    const monthly = { id: 'monthly', title: 'Měsíční kontrola', intervalDays: 30, kind: 'check' as const };
+    const yearly = { id: 'yearly', title: 'Roční revize', intervalDays: 365, kind: 'check' as const };
+    const afterUse = { id: 'use', title: 'Očista po použití', intervalDays: 0, kind: 'maintenance' as const };
+
+    const createItem = (): Promise<Equipment> =>
+      upsertStationEquipment(stationA, 3, {
+        id: randBase('CA'),
+        name: 'Položka s více úkony',
+        categoryId,
+        modelId,
+        lastCheckDate: null,
+        nextCheckDate: null,
+        maintenanceFrequency: 30,
+        location: 'CAS 30R',
+        status: 'Good',
+        customChecks: [monthly, yearly, afterUse],
+        createdAt: new Date().toISOString(),
+      });
+    const check = (
+      id: string,
+      completedTaskIds: string[],
+      extra: { checkDate?: string; statusAfter?: 'Good' | 'Needs Repair' } = {}
+    ) =>
+      recordIndividualEquipmentCheck(stationA, testUserUid, 3, id, {
+        performedBy: 'Technik',
+        notes: '',
+        statusAfter: 'Good',
+        completedTaskIds,
+        ...extra,
+      }).then((result) => result.equipment);
+    const dueInDays = (item: Equipment) => differenceInCalendarDays(item.nextCheckDate!, new Date());
+
+    it('starts counting short tasks of a new item and leaves longer ones unknown', async () => {
+      const item = await createItem();
+      expect(item.status).toBe('Needs Check');
+      expect(Object.keys(item.taskDates!)).toEqual(['monthly']);
+      expect(dueInDays(item)).toBe(30);
+    });
+
+    it('moves only the tasks that were done', async () => {
+      const { id } = await createItem();
+      await setEquipmentTaskDate(stationA, 3, id, 'Technik', {
+        taskId: 'yearly',
+        lastDoneAt: daysAgo(400),
+      });
+      const afterMonthly = await check(id, ['monthly', 'use']);
+      expect(afterMonthly.status).toBe('Overdue');
+      expect(dueInDays(afterMonthly)).toBe(-35);
+      expect(afterMonthly.taskDates!.yearly.enteredBy).toBe('Technik');
+      expect(afterMonthly.taskDates!.use.lastDoneAt).not.toBeNull();
+
+      const afterYearly = await check(id, ['yearly']);
+      expect(afterYearly.status).toBe('Good');
+      expect(dueInDays(afterYearly)).toBe(30);
+      expect(afterYearly.taskDates!.yearly.enteredBy).toBeUndefined();
+    });
+
+    it('refuses a good result without any task done', async () => {
+      const { id } = await createItem();
+      await expect(check(id, [])).rejects.toMatchObject({ statusCode: 400 });
+      await expect(check(id, ['unknown-task'])).rejects.toMatchObject({ statusCode: 400 });
+      expect((await getStationLogsPage(stationA, { equipmentId: id })).totalCount).toBe(0);
+      expect((await check(id, [], { statusAfter: 'Needs Repair' })).status).toBe('Needs Repair');
+    });
+
+    it('keeps newer dates and status when an older check is added later', async () => {
+      const { id } = await createItem();
+      const current = await check(id, ['monthly'], { statusAfter: 'Needs Repair' });
+      const afterOld = await check(id, ['monthly', 'yearly'], { checkDate: daysAgo(20) });
+      expect(afterOld.status).toBe('Needs Repair');
+      expect(afterOld.lastCheckDate).toBe(current.lastCheckDate);
+      expect(afterOld.taskDates!.monthly).toEqual(current.taskDates!.monthly);
+      // The older check is still the latest record of the yearly task
+      expect(differenceInCalendarDays(new Date(), afterOld.taskDates!.yearly.lastDoneAt!)).toBe(20);
+      expect((await check(id, ['monthly'])).status).toBe('Good');
+    });
+
+    it('ignores dates and status sent with an edit and keeps task dates on a code change', async () => {
+      const { id } = await createItem();
+      const checked = await check(id, ['monthly']);
+      const edited = await upsertStationEquipment(stationA, 3, {
+        ...checked,
+        name: 'Nový název',
+        lastCheckDate: daysAgo(500),
+        status: 'Out of Service',
+        customChecks: [{ ...monthly, intervalDays: 90 }, yearly],
+      });
+      expect(edited).toMatchObject({ status: 'Good', lastCheckDate: checked.lastCheckDate });
+      expect(dueInDays(edited)).toBe(90);
+
+      const renamed = await renameStationEquipment(stationA, 3, id, { ...edited, id: randBase('CA') });
+      expect(renamed.taskDates).toEqual(edited.taskDates);
+    });
+
+    it('accepts a manual date only for a timed task of an own item', async () => {
+      const { id } = await createItem();
+      const set = (stationId: string, taskId: string, lastDoneAt = daysAgo(1)) =>
+        setEquipmentTaskDate(stationId, 3, id, 'Technik', { taskId, lastDoneAt });
+      await expect(set(stationB, 'yearly')).rejects.toMatchObject({ statusCode: 404 });
+      await expect(set(stationA, 'use')).rejects.toMatchObject({ statusCode: 404 });
+      await expect(set(stationA, 'yearly', '2099-01-01')).rejects.toMatchObject({ statusCode: 400 });
     });
   });
 

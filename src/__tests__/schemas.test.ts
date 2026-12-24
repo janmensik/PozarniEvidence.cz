@@ -53,7 +53,7 @@ describe('API Zod request validation schemas', () => {
         performedBy: 'Technik',
         notes: '',
         statusAfter: 'Good',
-        completedTasks: [],
+        sharedTaskTitles: [],
       },
     });
     expect(res.success).toBe(false);
@@ -107,7 +107,7 @@ describe('API Zod request validation schemas', () => {
           performedBy: 'Jan Novák',
           notes: '',
           statusAfter: 'Good',
-          completedTasks: [],
+          completedTaskIds: [],
         }).success
       ).toBe(false);
 

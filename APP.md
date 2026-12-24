@@ -175,14 +175,23 @@ All newly generated and renamed equipment IDs follow a human-proof, typo-detecti
 
 - **Operational Status Calculation (`computeEquipmentStatus`)**:
   - Explicit maintenance holds (`Out of Service`, `Needs Repair`) are preserved until a subsequent inspection clears them.
+  - `nextCheckDate` is the earliest due date among the item's tasks. Tasks with an unknown due date do not affect it.
   - Otherwise, comparing `nextCheckDate` against today using the station's `warningDaysBeforeDue` threshold produces:
     - `Overdue`: `daysRemaining < 0`
     - `Needs Check`: missing `nextCheckDate` or `0 <= daysRemaining <= warningDaysBeforeDue`
     - `Good`: `daysRemaining > warningDaysBeforeDue`
 - **Checklist Resolution Order**:
-  1. `equipment.customChecks` (if non-null and non-empty — per-item override editable by Specialist/Manager/Admin)
+  1. `equipment.customChecks` (if non-null — per-item override editable by Specialist/Manager/Admin)
   2. `global_models.periodicalChecks` (shared read-only model template)
   3. `equipment_categories.defaultTasks` (category fallback)
+- **Due Date per Task (`src/taskSchedule.ts`, table `equipment_task_schedules`)**:
+  - The table stores when each task was last done on each item. The due date (`last done + task interval`) is computed on read, so a changed interval takes effect at once.
+  - A check moves only the tasks that were ticked. Nothing is ticked in advance, and the result `Good` needs at least one ticked task.
+  - A check older than the latest one goes to the history without moving any date back or changing the status.
+  - On a new item, tasks up to the item's `maintenanceFrequency` count from the day it was added. Longer tasks, and tasks added later, have an unknown due date until they are recorded or a Specialist/Manager/Admin enters when they were last done (stored with name and time).
+  - Tasks with interval `0` (before/after use) are recorded but have no due date.
+  - An item without any timed task gets one general task (`GENERAL_TASK_ID`) with the interval `maintenanceFrequency`.
+  - A bulk check offers the tasks that all selected items share, matched by title.
 - **Item Duplication**: Editing an item provides **Vytvořit kopii**, which opens the Add form pre-filled with category, model, name, place, frequency, notes, and custom checks, leaving `inventoryNumber` (Evidenční číslo) and `serialNumber` (Výrobní číslo) blank and generating a fresh Place-prefixed 6-character code. The copy is persisted only when submitted.
 - **Global Catalog CSV Import**: Global Admins can upload a semicolon/comma-delimited CSV to update global categories and default inspection rules (`POST /api/catalog/import-csv`), optionally synchronizing matching rule codes to existing global models.
 
@@ -299,7 +308,7 @@ equipment_categories (1) ──┬── (N) global_models (1) ── (N) equipm
 | `category_id` | `text` | NOT NULL FK → `equipment_categories.id` (`ON DELETE RESTRICT`) |
 | `model_id` | `text` | NOT NULL FK → `global_models.id` (`ON DELETE RESTRICT`) |
 | `last_check_date` | `timestamp` | Nullable |
-| `next_check_date` | `timestamp` | Nullable |
+| `next_check_date` | `timestamp` | Nullable — written with each check for reference; the app computes due dates from `equipment_task_schedules` |
 | `maintenance_frequency` | `integer` | NOT NULL DEFAULT `30` (days, 1–3650) |
 | `location_id` | `text` | Nullable FK → `station_locations.id` (`ON DELETE SET NULL`) |
 | `location` | `text` | NOT NULL DEFAULT `''` — Cached Place name (synced on Place rename) |
@@ -307,6 +316,15 @@ equipment_categories (1) ──┬── (N) global_models (1) ── (N) equipm
 | `notes` | `text` | NOT NULL DEFAULT `''` |
 | `custom_checks` | `jsonb` (`PeriodicalCheckTask[] \| null`) | Nullable per-item override of global periodical checks |
 | `created_at` / `updated_at` | `timestamp` | NOT NULL DEFAULT `now()` |
+
+#### `equipment_task_schedules` *(Dates of Each Task on Each Item)*
+| Column | Type | Constraints / Notes |
+| --- | --- | --- |
+| `equipment_id` | `text` | PK part, FK → `equipment.id` (`ON DELETE CASCADE`, `ON UPDATE CASCADE`) |
+| `task_id` | `text` | PK part — ID of the task in the checklist that applies to the item |
+| `last_done_at` | `timestamp` | Nullable |
+| `starts_at` | `timestamp` | Nullable — day from which a task that was never done counts its interval |
+| `entered_by` / `entered_at` | `text` / `timestamp` | Nullable — set when `last_done_at` was entered by hand |
 
 #### `maintenance_logs` *(Station-Scoped Inspection History)*
 | Column | Type | Constraints / Notes |
@@ -319,7 +337,8 @@ equipment_categories (1) ──┬── (N) global_models (1) ── (N) equipm
 | `check_date` | `timestamp` | NOT NULL |
 | `notes` | `text` | NOT NULL DEFAULT `''` |
 | `status_after` | `text` | NOT NULL (`Good \| Needs Repair \| Out of Service`) |
-| `completed_tasks` | `jsonb` (`string[]`) | NOT NULL DEFAULT `[]` |
+| `completed_tasks` | `jsonb` (`string[]`) | NOT NULL DEFAULT `[]` — task titles at the time of the check |
+| `completed_task_ids` | `jsonb` (`string[]`) | NOT NULL DEFAULT `[]` — empty for entries older than due dates per task |
 | `created_at` | `timestamp` | NOT NULL DEFAULT `now()` |
 
 ### Database Indexes
@@ -387,10 +406,11 @@ All endpoints are served from `server.ts`. Protected routes require `Authorizati
 | `PUT` | `/api/inventory/:id` | `requireAuth, requireSpecialist` | Create new equipment (enforces structured 6-char code) or update existing equipment (preserves legacy codes) |
 | `PUT` | `/api/inventory/:oldId/rename` | `requireAuth, requireEquipmentCodeChange` | Update equipment and rename its 6-character ID (`admin` or `specialist` only; enforces structured format, cascades to `maintenance_logs`) |
 | `DELETE` | `/api/inventory/:id` | `requireAuth, requireSpecialist` | Archive equipment (`status = 'Archived'`): hidden from inventory and closed to new checks, with its row, code, and inspection history kept |
-| `POST` | `/api/inventory/:id/check` | `requireAuth, requireStation` + Zod | Atomically record an individual inspection (strict ISO 8601 date validation, rejecting malformed/future dates with `400`) and update equipment timestamps/status (accessible to `user` role) |
+| `POST` | `/api/inventory/:id/check` | `requireAuth, requireStation` + Zod | Atomically record an individual inspection (strict ISO 8601 date validation, rejecting malformed/future dates with `400`) and move the dates of the tasks in `completedTaskIds` (accessible to `user` role) |
+| `PUT` | `/api/inventory/:id/task-date` | `requireAuth, requireSpecialist` + Zod | Enter by hand when a timed task was last done (`{ taskId, lastDoneAt }`) |
 | `GET` | `/api/logs` | `requireAuth, requireStation` + Zod | Cursor-paginated station maintenance logs (`{ items, nextCursor, hasMore, totalCount }`) ordered by `(checkDate DESC, id DESC)` with bounded `limit` (default 50, max 100) and optional `equipmentId`, `statusAfter`, `fromDate`, `toDate`, and `cursor` query parameters |
 | `POST` | `/api/logs` | `requireAuth, requireStation` + Zod | Append a maintenance log (strict ISO 8601 date validation) for an owned station equipment item |
-| `POST` | `/api/checks/bulk` | `requireAuth, requireSpecialist` + Zod | Set-based batched SQL bulk inspection (`UPDATE ... FROM (VALUES ...)` + multi-row `INSERT`) across up to 500 station items sharing the same maintenance interval; returns `{ updatedCount, updatedItems, createdLogs }` |
+| `POST` | `/api/checks/bulk` | `requireAuth, requireSpecialist` + Zod | Set-based batched SQL bulk inspection (`UPDATE ... FROM (VALUES ...)` + multi-row `INSERT`) across up to 500 station items; `sharedTaskTitles` names the tasks done on all of them; returns `{ updatedCount, updatedItems, createdLogs }` |
 
 ---
 
@@ -406,7 +426,7 @@ All endpoints are served from `server.ts`. Protected routes require `Authorizati
 
 ---
 
-## 7. Environment Variables & CI/CD Deployment
+## 7. Environment Variables, CI & Publishing
 
 ### Environment Variables (`.env.example`)
 
@@ -420,10 +440,11 @@ All endpoints are served from `server.ts`. Protected routes require `Authorizati
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Optional | SMTP server configuration for automatic outbound invitation emails |
 | `PORT` | Optional | HTTP listen port (`3000` in dev, `8080` in Docker/Cloud Run) |
 
-### Docker & GitHub Actions Auto-Deploy
+### Docker, CI & Publishing
 
 - **`Dockerfile`**: Multi-stage `node:22-slim` container — Stage 1 builds the code-split Vite bundle (`dist/`); Stage 2 installs production dependencies (`npm ci --omit=dev`), runs as non-root `USER node`, exposes port `8080`, configures a native Node `fetch` `HEALTHCHECK` against `/healthz`, and boots `npm start` (`node server.ts`) with graceful `SIGTERM`/`SIGINT` shutdown draining HTTP & PostgreSQL pool connections.
-- **`.github/workflows/deploy.yml`**: Triggered on every pull request, push to `main`, and manual `workflow_dispatch`. The `test` job runs `npm ci`, `npm run lint` (`tsc --noEmit`), the migration check, migrations and `npm test` (Vitest) against a PostgreSQL 16 service, and `npm run build`. On `main`, the `deploy` job then authenticates via `GCP_SA_KEY`, and deploys from source (`source: .`) to Google Cloud Run using repository variables `GCP_PROJECT_ID`, `CLOUD_RUN_SERVICE`, and `CLOUD_RUN_REGION` (preserving existing Cloud Run env vars and Cloud SQL connections).
+- **`.github/workflows/ci.yml`**: Runs on every pull request, push to `main`, and manual `workflow_dispatch`: `npm ci`, `npm run lint` (`tsc --noEmit`), the migration check, migrations and `npm test` (Vitest) against a PostgreSQL 16 service, and `npm run build`. It does not deploy.
+- **Publishing**: Done by hand from Google AI Studio, which provides the database settings. After merging to `main`, back up the database if the release has a migration, pull the changes from GitHub in AI Studio (Settings → GitHub), and publish. The new version runs pending migrations when it starts. Pull before pushing from AI Studio, so that it does not overwrite newer code on GitHub.
 
 ---
 
@@ -439,6 +460,7 @@ All endpoints are served from `server.ts`. Protected routes require `Authorizati
 - `src/lib/authCrypto.ts` — Async `scrypt` (`N=32768`) password hashing with legacy compatibility & rehash detection, HMAC session signing/verification, random token generators.
 - `src/lib/errors.ts` — Shared client error-to-toast message extraction (`getErrorMessage`) and abort detection (`isAbortError`).
 - `src/services/mailer.ts` — Nodemailer SMTP transport and `mailto:` fallback builder.
+- `src/taskSchedule.ts` — Shared rules for due dates per task: which tasks apply to an item, their due dates and states, and the most urgent one.
 - `src/utils.ts` — Shared 6-character equipment code engine (27-char safe alphabet, lookalike auto-correction, Place prefix suggestion, GF(27) finite-field check character, diagnostics, QR URL parser), status computation, Czech formatting, CSV export.
 - `src/data/performerRoles.ts` — Lightweight client-side performer role autocomplete list (keeping the 42 KB `src/data/jsdhoDefaults.ts` seed rules server-only).
 - `src/services/googleAuth.ts` — Firebase Google OAuth popup + in-memory password session token store.
